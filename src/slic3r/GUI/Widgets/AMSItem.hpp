@@ -192,6 +192,11 @@ enum FilamentStepType {
 #define AMS_PANEL_SIZE wxSize(FromDIP(264), FromDIP(150))
 
 #define GENERIC_AMS_SLOT_NUM 4
+#define MULTI_SLOT_AMS_COLUMNS 3
+
+// Orca: a unit with more than GENERIC_AMS_SLOT_NUM slots (the H3C AMS 3H has nine) is drawn as a grid
+// of MULTI_SLOT_AMS_COLUMNS columns instead of a single row of four.
+inline bool is_multi_slot_ams(size_t can_count) { return can_count > GENERIC_AMS_SLOT_NUM; }
 #define MAX_AMS_NUM_IN_PANEL 2
 
 struct Caninfo
@@ -785,6 +790,7 @@ public:
 
     void paintEvent(wxPaintEvent& evt);
     void render(wxDC& dc);
+    void render_multi_slot_preview(wxDC& dc, const wxSize& size);
     void doRender(wxDC& dc);
     void msw_rescale();
 
@@ -804,7 +810,7 @@ public:
 
     void     UpdateInfo(AMSinfo info);
     void     create(wxWindow *parent);
-    void     AddCan(Caninfo caninfo, int canindex, int maxcan, wxBoxSizer* sizer);
+    void     AddCan(Caninfo caninfo, int canindex, int maxcan, wxSizer* sizer);
     void     AddLiteCan(Caninfo caninfo, int canindex, wxGridSizer* sizer);
     void     SetDefSelectCan();
     void     SelectCan(std::string canid);
@@ -865,7 +871,7 @@ private:
     AMSHumidity* m_humidity = { nullptr };
 
     AMSinfo         m_info;
-    wxBoxSizer *    sizer_can = {nullptr};
+    wxSizer *       sizer_can = {nullptr};
     wxGridSizer*    sizer_can_extra = { nullptr };
     wxBoxSizer *    sizer_item = { nullptr };
     AMSExtImage*    m_ext_image = { nullptr };      //the ext image upon the ext ams

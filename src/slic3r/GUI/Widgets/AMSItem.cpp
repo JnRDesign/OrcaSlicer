@@ -2203,9 +2203,13 @@ void AMSRoadUpPart::doRender(wxDC& dc)
     dc.SetPen(wxPen(AMS_CONTROL_GRAY500, 2, wxPENSTYLE_SOLID));
     dc.SetBrush(wxBrush(*wxTRANSPARENT_BRUSH));
 
-    if ((m_ams_model == N3S_AMS || m_ams_model == EXT_AMS) && m_amsinfo.cans.size() != 4){
+    // Orca: a multi-slot unit (AMS 3H) lays its slots out in a grid, so a per-slot road would not line up
+    // with them; draw one centre line like a single-slot unit.
+    const bool multi_slot = is_multi_slot_ams(m_amsinfo.cans.size());
+    if (((m_ams_model == N3S_AMS || m_ams_model == EXT_AMS) && m_amsinfo.cans.size() != 4) || multi_slot){
         dc.DrawLine(((float)size.x / 2), (0), ((float)size.x / 2), (size.y));
-        if (m_load_step == AMSPassRoadSTEP::AMS_ROAD_STEP_2 || m_load_step == AMSPassRoadSTEP::AMS_ROAD_STEP_3){
+        const bool slot_valid = m_load_slot_index >= 0 && m_load_slot_index < (int)m_amsinfo.cans.size();
+        if (slot_valid && (m_load_step == AMSPassRoadSTEP::AMS_ROAD_STEP_2 || m_load_step == AMSPassRoadSTEP::AMS_ROAD_STEP_3)){
             dc.SetPen(wxPen(_get_diff_clr(this, m_amsinfo.cans[m_load_slot_index].material_colour), 4, wxPENSTYLE_SOLID));
             dc.DrawLine((size.x / 2), (0), (size.x / 2), (size.y));
         }
@@ -2704,6 +2708,44 @@ void AMSPreview::render(wxDC &dc)
 #endif
 }
 
+// Orca: preview for a unit with more than four slots. Slots alternate between two rows (slot 2, 4, 6, 8 on
+// top; 1, 3, 5, 7, 9 below), matching the AMS 3H's physical layout as Bambu Studio draws it.
+void AMSPreview::render_multi_slot_preview(wxDC& dc, const wxSize& size)
+{
+    const wxSize cube = AMS_ITEM_CUBE_SIZE2;
+    const int    gap  = FromDIP(2);
+    const int    rows_height = cube.y * 2 + gap;
+    const int    top  = (size.y - rows_height) / 2;
+    const int    bottom_row_count = (int(m_amsinfo.cans.size()) + 1) / 2;
+    const int    row_width = bottom_row_count * cube.x + (bottom_row_count - 1) * gap;
+    const int    left = (size.x - row_width) / 2;
+
+    for (size_t i = 0; i < m_amsinfo.cans.size(); ++i) {
+        const Caninfo& can = m_amsinfo.cans[i];
+        const bool     top_row = (i % 2) == 1;
+        const int      col     = int(i / 2);
+        // top row sits half a step to the right so it reads as staggered
+        const int      x = left + col * (cube.x + gap) + (top_row ? (cube.x + gap) / 2 : 0);
+        const int      y = top_row ? top : top + cube.y + gap;
+        const wxRect   rect(x, y, cube.x, cube.y);
+
+        dc.SetPen(wxPen(*wxTRANSPARENT_PEN));
+        if (!wxWindow::IsThisEnabled()) {
+            dc.SetBrush(AMS_CONTROL_DISABLE_COLOUR);
+            dc.DrawRoundedRectangle(rect, 1);
+        } else if (can.material_state == AMSCanType::AMS_CAN_TYPE_EMPTY || can.material_colour.Alpha() == 0) {
+            dc.SetPen(wxPen(AMS_CONTROL_GRAY500));
+            dc.SetBrush(*wxTRANSPARENT_BRUSH);
+            dc.DrawRoundedRectangle(rect, 1);
+        } else {
+            wxColour color = can.material_colour;
+            change_the_opacity(color);
+            dc.SetBrush(wxBrush(color));
+            dc.DrawRoundedRectangle(rect, 1);
+        }
+    }
+}
+
 void AMSPreview::doRender(wxDC &dc)
 {
     wxSize size = GetSize();
@@ -2726,8 +2768,12 @@ void AMSPreview::doRender(wxDC &dc)
     dc.DrawRoundedRectangle(0, 0, size.x, size.y, FromDIP(3));
 
     auto left = 0;
+    // Orca: multi-slot unit (AMS 3H): two staggered rows of small swatches, top row = even slot numbers
+    if (is_multi_slot_ams(m_amsinfo.cans.size())) {
+        render_multi_slot_preview(dc, size);
+    }
     //four slot
-    if (m_ams_item_type != AMSModel::EXT_AMS && m_ams_item_type != AMSModel::N3S_AMS){
+    else if (m_ams_item_type != AMSModel::EXT_AMS && m_ams_item_type != AMSModel::N3S_AMS){
         left =  FromDIP(8);
         for (std::vector<Caninfo>::iterator iter = m_amsinfo.cans.begin(); iter != m_amsinfo.cans.end(); iter++) {
 
@@ -3094,7 +3140,13 @@ AmsItem::AmsItem(wxWindow *parent,AMSinfo info,  AMSModel model, AMSPanelPos pos
     m_info      = info;
     m_panel_pos = pos;
 
-    if (m_ams_model == AMSModel::GENERIC_AMS){
+    if (m_ams_model == AMSModel::GENERIC_AMS && is_multi_slot_ams(m_info.cans.size())) {
+        // Orca: same width as a four-slot unit, height follows the slot grid (sized by create()).
+        wxWindow::Create(parent, wxID_ANY, wxDefaultPosition, AMS_CANS_WINDOW_SIZE);
+        SetMinSize(wxSize(AMS_CANS_WINDOW_SIZE.x, -1));
+        SetMaxSize(wxSize(AMS_CANS_WINDOW_SIZE.x, -1));
+    }
+    else if (m_ams_model == AMSModel::GENERIC_AMS){
         wxWindow::Create(parent, wxID_ANY, wxDefaultPosition, AMS_CANS_WINDOW_SIZE);
         SetSize(AMS_CANS_WINDOW_SIZE);
         SetMinSize(AMS_CANS_WINDOW_SIZE);
@@ -3122,7 +3174,10 @@ void AmsItem::create(wxWindow *parent)
     Freeze();
     //if (m_ams_model == AMSModel::GENERIC_AMS)
     if (m_ams_model != AMSModel::AMS_LITE) {
-        sizer_can = new wxBoxSizer(wxHORIZONTAL);
+        if (is_multi_slot_ams(m_info.cans.size()))
+            sizer_can = new wxGridSizer(0, MULTI_SLOT_AMS_COLUMNS, 0, 0);
+        else
+            sizer_can = new wxBoxSizer(wxHORIZONTAL);
         sizer_item = new wxBoxSizer(wxVERTICAL);
         auto it = m_info.cans.begin();
         for (; it != m_info.cans.end(); it++) {
@@ -3176,7 +3231,7 @@ void AmsItem::create(wxWindow *parent)
     //Refresh();
 }
 
-void AmsItem::AddCan(Caninfo caninfo, int canindex, int maxcan, wxBoxSizer* sizer)
+void AmsItem::AddCan(Caninfo caninfo, int canindex, int maxcan, wxSizer* sizer)
 {
     auto        amscan = new wxWindow(this, wxID_ANY);
 
