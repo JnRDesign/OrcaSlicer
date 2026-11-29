@@ -13830,7 +13830,7 @@ void Plater::priv::on_slicing_update(SlicingStatusEvent &evt)
                 if (evt.status.message_type == PrintStateBase::SlicingNotificationType::SlicingReplaceInitEmptyLayers || evt.status.message_type == PrintStateBase::SlicingNotificationType::SlicingEmptyGcodeLayers) {
                     notif_level = NotificationManager::NotificationLevel::SeriousWarningNotificationLevel;
                 }
-                notification_manager->push_slicing_warning_notification(warning.message, false, model_object, object_id, warning_step, warning.message_id, notif_level);
+                notification_manager->push_slicing_warning_notification(warning.message, false, model_object, object_id, warning_step, warning.message_id, notif_level, warning.print_z);
                 add_warning(warning, object_id.id);
             }
         }
@@ -23088,6 +23088,13 @@ GLCanvas3D* Plater::get_view3D_canvas3D()
 GLCanvas3D* Plater::get_preview_canvas3D()
 {
     return p->preview->get_canvas3d();
+}
+
+void Plater::show_layers_up_to_z(double print_z)
+{
+    if (MainFrame* frame = wxGetApp().mainframe)
+        frame->select_tab(wxString(TAB_ID_PREVIEW));
+    p->preview->show_layers_up_to_z(print_z);
 }
 
 GLCanvas3D* Plater::get_assmeble_canvas3D()

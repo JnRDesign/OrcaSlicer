@@ -1,6 +1,7 @@
 #ifndef slic3r_GUI_Preview_hpp_
 #define slic3r_GUI_Preview_hpp_
 
+#include <optional>
 #include <vector>
 #include "libslic3r/libslic3r.h"
 #include <functional>
@@ -111,6 +112,8 @@ class Preview : public wxPanel
     //BBS: add only gcode mode
     bool m_only_gcode { false };
     bool m_reload_paint_after_background_process_apply{false};
+    // Orca: the height show_layers_up_to_z() asked for, until the plate's toolpaths are loaded to show it.
+    std::optional<double> m_layers_up_to_z;
 
 public:
     enum class OptionType : unsigned int
@@ -165,6 +168,9 @@ public:
     void show_sliders(bool show = true);
     void show_moves_sliders(bool show = true);
     void show_layers_sliders(bool show = true);
+    // Orca: shows the plate's layers up to the one at print_z (mm): now, or when the current plate's toolpaths are
+    // loaded if they are not yet.
+    void show_layers_up_to_z(double print_z);
     void set_reload_paint_after_background_process_apply(bool flag) { m_reload_paint_after_background_process_apply = flag; }
     bool get_reload_paint_after_background_process_apply() { return m_reload_paint_after_background_process_apply; }
 
@@ -180,6 +186,7 @@ private:
 
     void update_layers_slider(const std::vector<double>& layers_z, bool keep_z_range = false);    
     void update_layers_slider_mode();
+    void apply_layers_up_to_z();
     //BBS: add only gcode mode
     void load_print_as_fff(bool keep_z_range = false, bool only_gcode = false);
 };

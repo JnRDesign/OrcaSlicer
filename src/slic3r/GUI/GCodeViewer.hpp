@@ -17,6 +17,7 @@
 #include "libslic3r/Color.hpp"
 #include "libslic3r/Point.hpp"
 #include "libslic3r/BoundingBox.hpp"
+#include "libslic3r/ExPolygon.hpp"
 #include <cstddef>
 #include "libslic3r/Config.hpp"
 #include "libslic3r/IMEXZones.hpp"
@@ -222,6 +223,11 @@ private:
     bool m_last_belt_show_designed{ true };
     // Belt printers: the print Z of each viewer layer, in the viewer's layer numbering.
     std::vector<double> m_belt_layer_zs;
+    // Orca: the loaded result's floating regions (GCodeProcessorResult::floating_regions), and those of the shown
+    // layers as drawn, rebuilt when the shown range changes.
+    std::vector<std::pair<float, ExPolygons>> m_floating_regions;
+    GLModel                                   m_floating_regions_model;
+    std::array<float, 2>                      m_floating_regions_z_range{ 0.0f, -1.0f };
     //BBS: save m_gcode_result as well
     const GCodeProcessorResult* m_gcode_result;
     std::array<unsigned int, static_cast<size_t>(EMoveType::Count)> m_move_type_counts{};
@@ -637,6 +643,8 @@ private:
     // The sequential markers and the IDEX/IQEX toolhead boxes.
     void render_markers(int canvas_width, int canvas_height);
     void render_shells();
+    // Orca: the floating regions of the shown layers, in red on top of their layer.
+    void render_floating_regions();
     // ORCA: a filament color as the toolpaths show it, opaque unless translucent filaments are shown
     ColorRGBA shown_filament_color(ColorRGBA color) const;
 
