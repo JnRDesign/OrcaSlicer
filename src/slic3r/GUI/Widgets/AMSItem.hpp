@@ -756,6 +756,7 @@ protected:
     void         paintEvent(wxPaintEvent &evt);
     void         render(wxDC &dc);
     void         doRender(wxDC &dc);
+    void         render_multi_slot_preview(wxDC &dc, const wxSize &size);
 };
 
 
@@ -790,7 +791,6 @@ public:
 
     void paintEvent(wxPaintEvent& evt);
     void render(wxDC& dc);
-    void render_multi_slot_preview(wxDC& dc, const wxSize& size);
     void doRender(wxDC& dc);
     void msw_rescale();
 
