@@ -415,6 +415,31 @@ bool DevFilaSystem::IsBBL_Filament(std::string tag_uid)
     return false;
 }
 
+// Orca: apply an AMS 3H's per-zone humidity to the slots each zone lists. A zone without a numeric
+// humidity_raw or a slot list is skipped; the slots keep their last reading.
+static void apply_zone_humidity(DevAms* ams, const nlohmann::json& zones)
+{
+    for (const auto& zone : zones) {
+        if (!zone.is_object() || !zone.contains("humidity_raw") || !zone["humidity_raw"].is_string() ||
+            !zone.contains("zone_slots") || !zone["zone_slots"].is_array())
+            continue;
+        const std::string raw = zone["humidity_raw"].get<std::string>();
+        if (raw.empty() || raw.find_first_not_of("0123456789") != std::string::npos) {
+            BOOST_LOG_TRIVIAL(warning) << "apply_zone_humidity: ignoring humidity_raw '" << raw << "' of AMS " << ams->GetAmsId();
+            continue;
+        }
+        const int humidity = atoi(raw.c_str());
+        for (const auto& slot : zone["zone_slots"]) {
+            if (!slot.is_number_integer())
+                continue;
+            const auto& trays = ams->GetTrays();
+            auto        tray  = trays.find(std::to_string(slot.get<int>()));
+            if (tray != trays.end() && tray->second)
+                tray->second->zone_humidity_percent = humidity;
+        }
+    }
+}
+
 void DevFilaSystemParser::ParseV1_0(const json& jj, MachineObject* obj, DevFilaSystem* system, bool key_field_only)
 {
     if (jj.contains("ams"))
@@ -880,6 +905,11 @@ void DevFilaSystemParser::ParseV1_0(const json& jj, MachineObject* obj, DevFilaS
                             }
                         }
                     }
+
+                    // Orca: the AMS 3H reports humidity per drying zone (zone_info), each zone naming its
+                    // slots (0-based); give every slot its zone's reading.
+                    if (it->contains("zone_info") && (*it)["zone_info"].is_array())
+                        apply_zone_humidity(curr_ams, (*it)["zone_info"]);
                 }
                 // remove not in amsList
                 for (auto it = ams_id_set.begin(); it != ams_id_set.end(); it++)

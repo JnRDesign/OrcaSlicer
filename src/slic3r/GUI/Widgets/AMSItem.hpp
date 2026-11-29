@@ -195,11 +195,11 @@ enum FilamentStepType {
 #define MULTI_SLOT_AMS_GAP 1
 
 // Orca: a unit with more than GENERIC_AMS_SLOT_NUM slots (the H3C AMS 3H has nine) is drawn as it sits:
-// odd-numbered slots in the back row, even-numbered slots in the front row between them, MULTI_SLOT_AMS_GAP
-// apart so five spools fit the width of a four-slot unit.
+// even-numbered slots in the back row, odd-numbered slots in the front row, MULTI_SLOT_AMS_GAP apart so
+// five spools fit the width of a four-slot unit.
 inline bool is_multi_slot_ams(size_t can_count) { return can_count > GENERIC_AMS_SLOT_NUM; }
-// Orca: back row of a multi-slot unit: slots 1, 3, 5, 7, 9 (0-based index even).
-inline bool is_multi_slot_back_row(int slot_index) { return slot_index % 2 == 0; }
+// Orca: back row of a multi-slot unit: slots 2, 4, 6, 8 (0-based index odd); the front row holds 1, 3, 5, 7, 9.
+inline bool is_multi_slot_back_row(int slot_index) { return slot_index % 2 == 1; }
 #define MAX_AMS_NUM_IN_PANEL 2
 
 struct Caninfo
@@ -215,6 +215,7 @@ struct Caninfo
     float           k = 0.0f;
     float           n = 0.0f;
     std::vector<wxColour> material_cols;
+    int             humidity_percent = -1; // Orca: AMS 3H, humidity of the slot's drying zone; -1 unknown
 
 public:
     bool operator==(const Caninfo& other) const
@@ -229,7 +230,8 @@ public:
             filament_id == other.filament_id &&
             k == other.k &&
             n == other.n &&
-            material_cols == other.material_cols)
+            material_cols == other.material_cols &&
+            humidity_percent == other.humidity_percent)
         {
             return true;
         }
@@ -875,6 +877,7 @@ private:
     //std::map<std::string, AMSRoad*>     m_can_road_list;
     AMSRoadUpPart* m_panel_road = { nullptr };
     std::map<std::string, AMSrefresh*>  m_can_refresh_list;
+    std::map<std::string, wxStaticText*> m_can_humidity_list; // Orca: multi-slot unit, zone humidity under each spool
     AMSHumidity* m_humidity = { nullptr };
 
     AMSinfo         m_info;
