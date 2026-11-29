@@ -1,0 +1,15 @@
+# Fork-only test workflow (JnRDesign): build just the Linux x86_64 AppImage for H3C testing.
+# Not for upstream; Build all runs ~20 jobs and got Actions paused on this fork.
+name: H3C Linux only
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build_linux:
+    uses: ./.github/workflows/build_check_cache.yml
+    with:
+      os: ubuntu-24.04
+      arch: ''
+      build-deps-only: false
+    secrets: inherit
