@@ -3,6 +3,10 @@
 name: H3C Linux only
 
 on:
+  # workflow_dispatch only works for workflows on the default branch, so run on pushes to the test branch.
+  push:
+    branches:
+      - h3c-test-build
   workflow_dispatch:
 
 jobs:
