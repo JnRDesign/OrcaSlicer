@@ -192,11 +192,14 @@ enum FilamentStepType {
 #define AMS_PANEL_SIZE wxSize(FromDIP(264), FromDIP(150))
 
 #define GENERIC_AMS_SLOT_NUM 4
-#define MULTI_SLOT_AMS_COLUMNS 3
+#define MULTI_SLOT_AMS_GAP 1
 
-// Orca: a unit with more than GENERIC_AMS_SLOT_NUM slots (the H3C AMS 3H has nine) is drawn as a grid
-// of MULTI_SLOT_AMS_COLUMNS columns instead of a single row of four.
+// Orca: a unit with more than GENERIC_AMS_SLOT_NUM slots (the H3C AMS 3H has nine) is drawn as it sits:
+// odd-numbered slots in the back row, even-numbered slots in the front row between them, MULTI_SLOT_AMS_GAP
+// apart so five spools fit the width of a four-slot unit.
 inline bool is_multi_slot_ams(size_t can_count) { return can_count > GENERIC_AMS_SLOT_NUM; }
+// Orca: back row of a multi-slot unit: slots 1, 3, 5, 7, 9 (0-based index even).
+inline bool is_multi_slot_back_row(int slot_index) { return slot_index % 2 == 0; }
 #define MAX_AMS_NUM_IN_PANEL 2
 
 struct Caninfo
@@ -335,6 +338,9 @@ public:
 
 public:
     void        UpdateInfo(std::string ams_id, Caninfo info);
+    // Orca: label the slot by its number (1-9), as Bambu Studio labels a rack AMS's slots by the nozzle
+    // each one feeds; on the H3C slot N feeds nozzle N.
+    void        ShowSlotNumber();
 
     std::string GetCanId() const { return m_info.can_id; };
 
@@ -345,6 +351,7 @@ public:
 
 protected:
     void create(wxWindow *parent, wxWindowID id, const wxPoint &pos, const wxSize &size);
+    bool m_show_slot_number{false};
 
     void on_timer(wxTimerEvent &event);
     void OnEnterWindow(wxMouseEvent &evt);

@@ -526,9 +526,17 @@ void AMSrefresh::UpdateInfo(std::string ams_id, Caninfo info)
         auto aid = atoi(m_ams_id.c_str());
         auto tid = atoi(m_can_id.c_str());
         auto tray_id = aid * 4 + tid;
-        m_refresh_id = wxGetApp().transition_tridid(tray_id);
+        m_refresh_id = m_show_slot_number ? wxString::Format("%d", tid + 1) : wxGetApp().transition_tridid(tray_id);
     }
 
+    Refresh();
+}
+
+void AMSrefresh::ShowSlotNumber()
+{
+    m_show_slot_number = true;
+    if (!m_can_id.empty())
+        m_refresh_id = wxString::Format("%d", atoi(m_can_id.c_str()) + 1);
     Refresh();
 }
 
@@ -2203,7 +2211,7 @@ void AMSRoadUpPart::doRender(wxDC& dc)
     dc.SetPen(wxPen(AMS_CONTROL_GRAY500, 2, wxPENSTYLE_SOLID));
     dc.SetBrush(wxBrush(*wxTRANSPARENT_BRUSH));
 
-    // Orca: a multi-slot unit (AMS 3H) lays its slots out in a grid, so a per-slot road would not line up
+    // Orca: a multi-slot unit (AMS 3H) lays its slots out in two rows, so a per-slot road would not line up
     // with them; draw one centre line like a single-slot unit.
     const bool multi_slot = is_multi_slot_ams(m_amsinfo.cans.size());
     if (((m_ams_model == N3S_AMS || m_ams_model == EXT_AMS) && m_amsinfo.cans.size() != 4) || multi_slot){
@@ -2708,25 +2716,25 @@ void AMSPreview::render(wxDC &dc)
 #endif
 }
 
-// Orca: preview for a unit with more than four slots. Slots alternate between two rows (slot 2, 4, 6, 8 on
-// top; 1, 3, 5, 7, 9 below), matching the AMS 3H's physical layout as Bambu Studio draws it.
+// Orca: preview for a unit with more than four slots, drawn as the unit sits: the back row (slots 1, 3, 5,
+// 7, 9) on top and the front row (slots 2, 4, 6, 8) below, between them.
 void AMSPreview::render_multi_slot_preview(wxDC& dc, const wxSize& size)
 {
     const wxSize cube = AMS_ITEM_CUBE_SIZE2;
     const int    gap  = FromDIP(2);
     const int    rows_height = cube.y * 2 + gap;
     const int    top  = (size.y - rows_height) / 2;
-    const int    bottom_row_count = (int(m_amsinfo.cans.size()) + 1) / 2;
-    const int    row_width = bottom_row_count * cube.x + (bottom_row_count - 1) * gap;
+    const int    back_row_count = (int(m_amsinfo.cans.size()) + 1) / 2;
+    const int    row_width = back_row_count * cube.x + (back_row_count - 1) * gap;
     const int    left = (size.x - row_width) / 2;
 
     for (size_t i = 0; i < m_amsinfo.cans.size(); ++i) {
         const Caninfo& can = m_amsinfo.cans[i];
-        const bool     top_row = (i % 2) == 1;
-        const int      col     = int(i / 2);
-        // top row sits half a step to the right so it reads as staggered
-        const int      x = left + col * (cube.x + gap) + (top_row ? (cube.x + gap) / 2 : 0);
-        const int      y = top_row ? top : top + cube.y + gap;
+        const bool     back_row = is_multi_slot_back_row(int(i));
+        const int      col      = int(i / 2);
+        // the front row sits half a step to the right, between the back row's spools
+        const int      x = left + col * (cube.x + gap) + (back_row ? 0 : (cube.x + gap) / 2);
+        const int      y = back_row ? top : top + cube.y + gap;
         const wxRect   rect(x, y, cube.x, cube.y);
 
         dc.SetPen(wxPen(*wxTRANSPARENT_PEN));
@@ -2768,7 +2776,7 @@ void AMSPreview::doRender(wxDC &dc)
     dc.DrawRoundedRectangle(0, 0, size.x, size.y, FromDIP(3));
 
     auto left = 0;
-    // Orca: multi-slot unit (AMS 3H): two staggered rows of small swatches, top row = even slot numbers
+    // Orca: multi-slot unit (AMS 3H): two staggered rows of small swatches, back row on top
     if (is_multi_slot_ams(m_amsinfo.cans.size())) {
         render_multi_slot_preview(dc, size);
     }
@@ -3174,14 +3182,23 @@ void AmsItem::create(wxWindow *parent)
     Freeze();
     //if (m_ams_model == AMSModel::GENERIC_AMS)
     if (m_ams_model != AMSModel::AMS_LITE) {
-        if (is_multi_slot_ams(m_info.cans.size()))
-            sizer_can = new wxGridSizer(0, MULTI_SLOT_AMS_COLUMNS, 0, 0);
+        const bool multi_slot = is_multi_slot_ams(m_info.cans.size());
+        wxBoxSizer* back_row  = nullptr;
+        wxBoxSizer* front_row = nullptr;
+        if (multi_slot) {
+            sizer_can = new wxBoxSizer(wxVERTICAL);
+            back_row  = new wxBoxSizer(wxHORIZONTAL);
+            front_row = new wxBoxSizer(wxHORIZONTAL);
+            sizer_can->Add(back_row, 0, wxALIGN_CENTER_HORIZONTAL);
+            sizer_can->Add(front_row, 0, wxALIGN_CENTER_HORIZONTAL);
+        }
         else
             sizer_can = new wxBoxSizer(wxHORIZONTAL);
         sizer_item = new wxBoxSizer(wxVERTICAL);
         auto it = m_info.cans.begin();
         for (; it != m_info.cans.end(); it++) {
-            AddCan(*it, m_can_count, m_info.cans.size(), sizer_can);
+            wxSizer* row = !multi_slot ? sizer_can : (is_multi_slot_back_row(m_can_count) ? back_row : front_row);
+            AddCan(*it, m_can_count, m_info.cans.size(), row);
             m_can_count++;
         }
         it = m_info.cans.begin();
@@ -3189,7 +3206,8 @@ void AmsItem::create(wxWindow *parent)
         //auto        road_panel = new wxPanel(this, wxID_ANY);
         //road_panel->SetSize(AMS_CAN_ROAD_SIZE);
         //road_panel->SetMinSize(AMS_CAN_ROAD_SIZE);
-        if (m_ams_model == AMSModel::GENERIC_AMS || m_ams_model == AMSModel::N3F_AMS || m_ams_model == AMSModel::N3S_AMS){
+        // Orca: a multi-slot unit (AMS 3H) reports humidity per drying zone, which this badge cannot show.
+        if ((m_ams_model == AMSModel::GENERIC_AMS || m_ams_model == AMSModel::N3F_AMS || m_ams_model == AMSModel::N3S_AMS) && !multi_slot){
             m_humidity = new AMSHumidity(this, wxID_ANY, m_info);
             sizer_item->Add(m_humidity, 0, wxALIGN_CENTER_HORIZONTAL, 0);
         }
@@ -3247,6 +3265,8 @@ void AmsItem::AddCan(Caninfo caninfo, int canindex, int maxcan, wxSizer* sizer)
     if (m_ams_model != AMSModel::EXT_AMS)
     {
         m_panel_refresh = new AMSrefresh(amscan, m_info.ams_id, m_can_count, caninfo);
+        if (is_multi_slot_ams(maxcan))
+            m_panel_refresh->ShowSlotNumber();
         m_can_refresh_list[caninfo.can_id] = m_panel_refresh;
     }
     else if (m_ams_model == AMSModel::EXT_AMS){
@@ -3314,7 +3334,14 @@ void AmsItem::AddCan(Caninfo caninfo, int canindex, int maxcan, wxSizer* sizer)
     amscan->Layout();
     amscan->Fit();
 
-    sizer->Add(amscan, 0, wxUP | wxLEFT | wxRIGHT, FromDIP(5));
+    if (is_multi_slot_ams(maxcan)) {
+        // Orca: spools sit MULTI_SLOT_AMS_GAP apart so a five-spool row fits a four-slot unit's width
+        if (sizer->GetItemCount() > 0)
+            sizer->AddSpacer(FromDIP(MULTI_SLOT_AMS_GAP));
+        sizer->Add(amscan, 0, wxUP, FromDIP(5));
+    }
+    else
+        sizer->Add(amscan, 0, wxUP | wxLEFT | wxRIGHT, FromDIP(5));
 
     m_can_lib_list[caninfo.can_id] = m_panel_lib;
     //m_can_road_list[caninfo.can_id] = m_panel_road;
