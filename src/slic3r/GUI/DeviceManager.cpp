@@ -1075,6 +1075,9 @@ void MachineObject::store_version_info(const DevFirmwareVersionInfo& info)
         // the rack upgrade UI can read per-nozzle versions. isWTM() is false for every non-rack
         // printer's modules, so this branch never fires outside H2C.
         m_nozzle_system->AddFirmwareInfoWTM(info);
+    } else if (info.isRackHotend()) {
+        // Orca: the H3C's rack hotends report one module each (he0-he8)
+        m_nozzle_system->AddFirmwareInfoRackHotend(info);
     } else if (info.isExhaustFan()) {
         exhaustfan_version_info = info;
     } else if (info.isHmshub()) {

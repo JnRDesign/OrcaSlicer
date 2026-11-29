@@ -50,6 +50,11 @@ public:
     bool isRotary() const { return product_name.Contains("Rotary"); }// Rotary Attachment
     bool isExtinguishSystem() const { return product_name.Contains("Extinguishing System"); }// Auto Fire Extinguishing System
     bool isWTM() const { return name.find("wtm") != std::string::npos; } // nozzle
+    // Orca: a hotend on a rack wired to an AMS 3H (H3C) reports its own module "he<rack position>"
+    bool isRackHotend() const
+    {
+        return name.size() > 2 && name.compare(0, 2, "he") == 0 && name.find_first_not_of("0123456789", 2) == std::string::npos;
+    }
     bool isExhaustFan() const { return product_name.Contains("Exhaust Fan"); }
     bool isHmshub() const { return product_name.find("Filament Buffer") != std::string::npos; }
     bool isFilaTrackSwitch() const { return product_name.find("Filament Track") != std::string::npos; }

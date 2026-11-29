@@ -36,6 +36,7 @@ namespace Slic3r
 
    public:
        int             m_nozzle_id = -1;
+       int             m_addr_id = -1;     // Orca: rack position the hotend belongs to (H3C reports it); -1 unknown
        NozzleFlowType  m_nozzle_flow = NozzleFlowType::S_FLOW;// 0-common 1-high flow
        NozzleType      m_nozzle_type = NozzleType::ntUndefine;// 0-stainless_steel 1-hardened_steel 5-tungsten_carbide
        float           m_diameter = 0.0f;// unknown until reported by the printer
@@ -160,6 +161,7 @@ namespace Slic3r
 
        /* firmware */
        void AddFirmwareInfoWTM(const DevFirmwareVersionInfo& info);// route a "wtm/<id>" module version to the rack nozzle, else to the extruder nozzle
+       void AddFirmwareInfoRackHotend(const DevFirmwareVersionInfo& info);
        void ClearFirmwareInfoWTM();
        DevFirmwareVersionInfo GetExtruderNozzleFirmware() const { return m_ext_nozzle_firmware_info; }
 

@@ -115,6 +115,7 @@ private:
     void CreateGui();
     StaticBox* CreateNozzleBox(const std::vector<int> nozzle_idxes);
     wxSizer* CreateRefreshBook(wxPanel* parent);
+    void ShowDirectRackLayout(int slot_count);
 
     // updates
     void UpdateNozzleItems(const std::unordered_map<int, wgtDeviceNozzleRackNozzleItem*>& nozzle_items,
@@ -139,6 +140,11 @@ private:
     StaticBox* m_arow_nozzles_box;
     StaticBox* m_brow_nozzles_box;
     std::unordered_map<int, wgtDeviceNozzleRackNozzleItem*> m_nozzle_items;
+
+    // Orca: a rack wired to an AMS 3H (H3C) has one hotend per AMS slot and does not lift, so it is shown as
+    // a grid of all its positions, without the H2C's row controls.
+    StaticBox* m_direct_rack_box{ nullptr };
+    std::unordered_map<int, wgtDeviceNozzleRackNozzleItem*> m_direct_nozzle_items;
 
     wgtDeviceNozzleRackPos* m_rack_pos_panel;
 

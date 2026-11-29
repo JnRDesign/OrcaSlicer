@@ -169,6 +169,13 @@ DevFirmwareVersionInfo DevNozzle::GetFirmwareInfo() const
         if (IsOnRack()) {
             return nozzle_rack->GetNozzleFirmwareInfo(m_nozzle_id);
         } else if (m_nozzle_id == 0) {
+            // Orca: on a rack wired to an AMS 3H (H3C) every hotend reports its own firmware by rack position,
+            // so the toolhead's hotend is found by the position it came from.
+            if (m_addr_id >= 0 && nozzle_rack->IsDirectConnectedRack()) {
+                const DevFirmwareVersionInfo info = nozzle_rack->GetNozzleFirmwareInfo(m_addr_id);
+                if (info.isValid())
+                    return info;
+            }
             return nozzle_rack->GetNozzleSystem()->GetExtruderNozzleFirmware();
         }
     }
@@ -421,6 +428,14 @@ void DevNozzleSystem::AddFirmwareInfoWTM(const DevFirmwareVersionInfo& info)
     }
 }
 
+// Orca: firmware of a hotend on a rack wired to an AMS 3H (H3C), module "he<rack position>".
+void DevNozzleSystem::AddFirmwareInfoRackHotend(const DevFirmwareVersionInfo& info)
+{
+    if (!info.isRackHotend())
+        return;
+    m_nozzle_rack->AddNozzleFirmwareInfo(std::stoi(info.name.substr(2)), info);
+}
+
 void DevNozzleSystem::ClearFirmwareInfoWTM()
 {
     m_ext_nozzle_firmware_info = DevFirmwareVersionInfo();
@@ -590,6 +605,7 @@ void DevNozzleSystemParser::ParseV2_0(const json& device_json, DevNozzleSystem* 
             }
 
             DevJsonValParser::ParseVal(njon, "fila_id", nozzle_obj.m_fila_id);
+            DevJsonValParser::ParseVal(njon, "addr_id", nozzle_obj.m_addr_id, -1);
             DevJsonValParser::ParseVal(njon, "wear", nozzle_obj.m_wear);
             if (njon.contains("p_t"))/*maybe not contains*/
             {

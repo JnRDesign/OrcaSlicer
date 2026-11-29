@@ -50,7 +50,7 @@ wxDEFINE_EVENT(wxEVT_NOZZLE_JUMP_UPGRADE, wxCommandEvent);
 wgtDeviceNozzleRackUpgradeDlg::wgtDeviceNozzleRackUpgradeDlg(wxWindow* parent, const std::shared_ptr<DevNozzleRack> rack)
     : DPIDialog(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX)
 {
-    m_rack_upgrade_panel = new wgtDeviceNozzleRackUprade(this);
+    m_rack_upgrade_panel = new wgtDeviceNozzleRackUprade(this, rack ? rack->GetRackSlotCount() : 6);
     m_rack_upgrade_panel->UpdateRackInfo(rack);
 
     Bind(wxEVT_NOZZLE_JUMP_UPGRADE, [this](wxCommandEvent&) {
@@ -77,11 +77,12 @@ void wgtDeviceNozzleRackUpgradeDlg::on_dpi_changed(const wxRect& suggested_rect)
 }
 
 wgtDeviceNozzleRackUprade::wgtDeviceNozzleRackUprade(wxWindow* parent,
+                                                     int rack_slot_count,
                                                      wxWindowID id,
                                                      const wxPoint& pos,
                                                      const wxSize& size,
                                                      long style)
-    : wxPanel(parent, id, pos, size, style)
+    : wxPanel(parent, id, pos, size, style), m_rack_slot_count(rack_slot_count)
 {
     CreateGui();
 }
@@ -111,14 +112,14 @@ void wgtDeviceNozzleRackUprade::CreateGui()
     m_extruder_nozzle_item->SetExtruderNozzleId(MAIN_EXTRUDER_ID);
 
     main_sizer->Add(m_extruder_nozzle_item, 0, wxEXPAND | wxALL, FromDIP(12));
-    for (int id = 0; id < 6; id ++)
+    for (int id = 0; id < m_rack_slot_count; id ++)
     {
         auto item = new wgtDeviceNozzleRackHotendUpdate(this, wxString::Format("%d", id + 1));
         item->SetRackNozzleId(id);
         m_nozzle_items[id] = item;
 
         main_sizer->Add(item, 0, wxEXPAND | wxALL, FromDIP(12));
-        if (id < 5)
+        if (id < m_rack_slot_count - 1)
         {
             wxPanel* separator = new wxPanel(this);
             separator->SetMaxSize(wxSize(-1, FromDIP(1)));
@@ -232,12 +233,8 @@ void wgtDeviceNozzleRackHotendUpdate::CreateGui()
     m_material_label->SetFont(Label::Body_12);
     m_material_label->SetBackgroundColour(WGT_DEVICE_NOZZLE_RACK_HOTEND_UPDATE_DEFAULT_BG);
 
-    m_colour_box = new StaticBox(type_panel);
-    m_colour_box->SetMaxSize(WX_DIP_SIZE(16, 16));
+    m_colour_box = new wxStaticBitmap(type_panel, wxID_ANY, wxNullBitmap);
     m_colour_box->SetMinSize(WX_DIP_SIZE(16, 16));
-    m_colour_box->SetCornerRadius(FromDIP(2));
-    m_colour_box->SetSize(wxSize(FromDIP(16), FromDIP(16)));
-    // m_colour_box->SetBackgroundColour(*wxRED);
 
     // type_sizer_row_1->AddStretchSpacer();
     type_sizer_row_1->Add(m_colour_box, 0, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
@@ -573,10 +570,7 @@ void wgtDeviceNozzleRackHotendUpdate::UpdateInfo(const DevNozzle& nozzle)
         m_nozzle_status = NOZZLE_STATUS_NORMAL;
 
         m_material_label->SetLabel(filamentDisplayName);
-        m_colour_box->SetBackgroundColour(wxColour("#" + nozzle.GetFilamentColor()));
-        m_colour_box->SetBorderColor(wxColour("#" + nozzle.GetFilamentColor()));
         m_material_label->Show(true);
-        m_colour_box->Show(true);
 
         m_diameter_label->Show(true);
         m_flowtype_label->Show(true);
@@ -599,10 +593,7 @@ void wgtDeviceNozzleRackHotendUpdate::UpdateInfo(const DevNozzle& nozzle)
         m_nozzle_status = NOZZLE_STATUS_ABNORMAL;
 
         m_material_label->SetLabel(filamentDisplayName);
-        m_colour_box->SetBackgroundColour(wxColour("#" + nozzle.GetFilamentColor()));
-        m_colour_box->SetBorderColor(wxColour("#" + nozzle.GetFilamentColor()));
         m_material_label->Show(true);
-        m_colour_box->Show(true);
 
         m_diameter_label->Show(true);
         m_flowtype_label->Show(true);
@@ -646,6 +637,11 @@ void wgtDeviceNozzleRackHotendUpdate::UpdateInfo(const DevNozzle& nozzle)
         m_status_bitmap->SetBitmap(m_refresh_icon->bmp());
         m_status_bitmap->Refresh();
     }
+
+    if (nozzle.IsNormal() || nozzle.IsAbnormal())
+        UpdateColourSwatch(nozzle.GetFilamentColor());
+    else
+        m_colour_box->Show(false);
 
     // Update firmware info
     const DevFirmwareVersionInfo& firmware = nozzle.GetFirmwareInfo();
@@ -706,8 +702,23 @@ void wgtDeviceNozzleRackHotendUpdate::UpdateInfo(const DevNozzle& nozzle)
     }
 }
 
+// Orca: the filament swatch is a bitmap, not a window background: a data colour must not pass through the
+// dark-mode map, which turns black into white. No colour, or a transparent one, hides it.
+void wgtDeviceNozzleRackHotendUpdate::UpdateColourSwatch(const std::string& rgba)
+{
+    const bool has_colour = rgba.size() >= 6 && !(rgba.size() == 8 && rgba.compare(6, 2, "00") == 0);
+    if (has_colour && rgba != m_swatch_colour) {
+        if (wxBitmap* bmp = get_extruder_color_icon("#" + rgba.substr(0, 6), "", FromDIP(16), FromDIP(16))) {
+            m_colour_box->SetBitmap(*bmp);
+            m_swatch_colour = rgba;
+        }
+    }
+    m_colour_box->Show(has_colour);
+}
+
 void wgtDeviceNozzleRackHotendUpdate::Rescale()
 {
+    m_swatch_colour.clear(); // Orca: redraw the swatch at the new scale on the next update
     // update images
     if (m_nozzle_image) { m_nozzle_image->msw_rescale(); }
     if (m_nozzle_empty_image) { m_nozzle_empty_image->msw_rescale(); }

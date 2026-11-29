@@ -384,6 +384,40 @@ StaticBox* wgtDeviceNozzleRackArea::CreateNozzleBox(const std::vector<int> nozzl
     return nozzle_box;
 }
 
+// Orca: switch to the direct-connected rack (H3C): every position in a grid of MULTI_ROW_RACK_COLUMNS, in
+// numeric order, and no row lift controls, whose commands are for the H2C's rack. Built once, on the first
+// update that reports such a rack.
+#define MULTI_ROW_RACK_COLUMNS 3
+void wgtDeviceNozzleRackArea::ShowDirectRackLayout(int slot_count)
+{
+    if (m_direct_rack_box)
+        return;
+
+    m_direct_rack_box = new StaticBox(m_panel_content);
+    m_direct_rack_box->SetBackgroundColor(*wxWHITE);
+    m_direct_rack_box->SetBorderColor(*wxWHITE);
+    m_direct_rack_box->SetCornerRadius(0);
+
+    wxGridSizer* grid = new wxGridSizer(0, MULTI_ROW_RACK_COLUMNS, 0, 0);
+    for (int idx = 0; idx < slot_count; ++idx) {
+        auto* nozzle_item = new wgtDeviceNozzleRackNozzleItem(m_direct_rack_box, idx);
+        m_direct_nozzle_items[idx] = nozzle_item;
+        grid->Add(nozzle_item, 0, wxALL, FromDIP(8));
+    }
+    m_direct_rack_box->SetSizer(grid);
+
+    m_hotends_sizer->Clear();
+    m_arow_nozzles_box->Hide();
+    m_brow_nozzles_box->Hide();
+    m_rack_pos_panel->Hide();
+    m_hotends_sizer->Add(m_direct_rack_box);
+
+    wxGetApp().UpdateDarkUIWin(m_direct_rack_box);
+    Layout();
+    if (GetParent())
+        GetParent()->Layout();
+}
+
 static void s_update_title(const std::shared_ptr<DevNozzleRack> rack, wgtDeviceNozzleRackTitle* title_label)
 {
     wxString title = _L("Induction Hotend Rack");
@@ -436,6 +470,9 @@ void wgtDeviceNozzleRackArea::UpdateNozzleItems(const std::unordered_map<int, wg
         m_simple_book->SetSelection(0);
     }
 
+    if (m_direct_rack_box)
+        return; // Orca: the direct-connected rack (H3C) has no rows to put on top
+
     const DevNozzleRack::RackPos new_pos = nozzle_rack->GetPosition();
     const DevNozzleRack::RackStatus new_status = nozzle_rack->GetStatus();
     if (m_rack_pos != new_pos || m_rack_status != new_status)
@@ -471,8 +508,13 @@ void wgtDeviceNozzleRackArea::UpdateRackInfo(std::weak_ptr<DevNozzleRack> rack)
     if (nozzle_rack)
     {
         // s_update_title(nozzle_rack, m_title_nozzle_rack);
-        UpdateNozzleItems(m_nozzle_items, nozzle_rack);
-        m_rack_pos_panel->UpdateRackPos(nozzle_rack);
+        if (nozzle_rack->IsDirectConnectedRack()) {
+            ShowDirectRackLayout(nozzle_rack->GetRackSlotCount());
+            UpdateNozzleItems(m_direct_nozzle_items, nozzle_rack);
+        } else {
+            UpdateNozzleItems(m_nozzle_items, nozzle_rack);
+            m_rack_pos_panel->UpdateRackPos(nozzle_rack);
+        }
         m_btn_read_all->Enable(nozzle_rack->CtrlCanReadAll());
     }
 
@@ -513,6 +555,8 @@ void wgtDeviceNozzleRackArea::Rescale()
     {
         item.second->Rescale();
     }
+    for (auto item : m_direct_nozzle_items)
+        item.second->Rescale();
 
     m_rack_pos_panel->Rescale();
     m_btn_hotends_infos->Rescale();

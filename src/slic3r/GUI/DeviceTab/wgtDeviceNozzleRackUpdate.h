@@ -6,6 +6,7 @@
 ************************************************************/
 
 #pragma once
+#include <wx/statbmp.h>
 #include "slic3r/GUI/DeviceCore/DevNozzleRack.h"
 
 #include "slic3r/GUI/GUI_Utils.hpp"
@@ -59,6 +60,7 @@ class wgtDeviceNozzleRackUprade : public wxPanel
 {
 public:
     wgtDeviceNozzleRackUprade(wxWindow* parent,
+        int rack_slot_count = 6, // Orca: one row per rack position; the H3C's rack has 9
         wxWindowID id = wxID_ANY,
         const wxPoint& pos = wxDefaultPosition,
         const wxSize& size = wxDefaultSize,
@@ -76,6 +78,7 @@ private:
 
 private:
     std::weak_ptr<DevNozzleRack> m_nozzle_rack;
+    int m_rack_slot_count = 6;
 
     // GUI
     wgtDeviceNozzleRackHotendUpdate* m_extruder_nozzle_item;
@@ -106,6 +109,7 @@ public:
     void Rescale();
 
 private:
+    void UpdateColourSwatch(const std::string& rgba);
     void CreateGui();
 
     void UpdateInfo(const DevNozzle& nozzle);
@@ -150,7 +154,8 @@ private:
     wxStaticBitmap* m_status_bitmap{ nullptr };
 
     Label* m_material_label{ nullptr };
-    StaticBox* m_colour_box{ nullptr };
+    wxStaticBitmap* m_colour_box{ nullptr }; // Orca: a bitmap, so the dark-mode map cannot recolour the filament
+    std::string     m_swatch_colour;
     wxFrame* m_hoverFrame{ nullptr };
 
     Label* m_status_label{ nullptr };
