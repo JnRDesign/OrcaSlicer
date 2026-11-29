@@ -637,7 +637,8 @@ void AMSControl::CreateAmsDoubleNozzle(const std::string &series_name, const std
     // Orca: place each AMS by its switch inlet when a Filament Track Switch is installed, else by the pinned
     // nozzle_id (routes_to_main_extruder). Switch-less machines are unaffected; ext spools keep nozzle_id.
     for (auto ams_info = m_ams_info.begin(); ams_info != m_ams_info.end(); ams_info++){
-        if (ams_info->cans.size() == GENERIC_AMS_SLOT_NUM){
+        // Orca: units with more than four slots (AMS 3H) are placed like a four-slot AMS
+        if (ams_info->cans.size() >= GENERIC_AMS_SLOT_NUM){
             ams_info->routes_to_main_extruder() ? m_item_ids[MAIN_EXTRUDER_ID].push_back(ams_info->ams_id) : m_item_ids[DEPUTY_EXTRUDER_ID].push_back(ams_info->ams_id);
             AddAmsPreview(*ams_info, ams_info->ams_type);
             AddAms(*ams_info);
@@ -758,7 +759,8 @@ void AMSControl::CreateAmsSingleNozzle(const std::string &series_name, const std
 
     //add ams data
     for (auto ams_info = m_ams_info.begin(); ams_info != m_ams_info.end(); ams_info++) {
-        if (ams_info->cans.size() == GENERIC_AMS_SLOT_NUM) {
+        // Orca: units with more than four slots (AMS 3H) are placed like a four-slot AMS
+        if (ams_info->cans.size() >= GENERIC_AMS_SLOT_NUM) {
             m_item_ids[DEPUTY_EXTRUDER_ID].push_back(ams_info->ams_id);
             AddAmsPreview(*ams_info, ams_info->ams_type);
             AddAms(*ams_info, AMSPanelPos::LEFT_PANEL);
@@ -1148,7 +1150,7 @@ AMSRoadShowMode AMSControl::findFirstMode(AMSPanelPos pos) {
     auto item = m_ams_item_list.find(ams_id);
     if (ams_id.empty() || item == m_ams_item_list.end()) return init_mode;
 
-    if (item->second->get_can_count() == GENERIC_AMS_SLOT_NUM) {
+    if (item->second->get_can_count() >= GENERIC_AMS_SLOT_NUM) {
         if (item->second->get_ams_model() == AMSModel::AMS_LITE) return AMSRoadShowMode::AMS_ROAD_MODE_AMS_LITE;
         if (item->second->get_ams_model() == AMSModel::EXT_AMS && item->second->get_ext_type() == AMSModelOriginType::LITE_EXT) return AMSRoadShowMode::AMS_ROAD_MODE_AMS_LITE;
         return AMSRoadShowMode::AMS_ROAD_MODE_FOUR;
@@ -1413,7 +1415,7 @@ void AMSControl::SwitchAms(std::string ams_id)
             for (auto id : ids) {
                 if (id == item->get_ams_id()) {
                     pos == AMSPanelPos::LEFT_PANEL ? m_simplebook_ams_left->SetSelection(item->get_selection()) : m_simplebook_ams_right->SetSelection(item->get_selection());
-                    if (item->get_can_count() == GENERIC_AMS_SLOT_NUM) {
+                    if (item->get_can_count() >= GENERIC_AMS_SLOT_NUM) {
                         if (item->get_ams_model() == AMSModel::AMS_LITE) {
                             if (pos == AMSPanelPos::LEFT_PANEL) {
                                 m_down_road->UpdateLeft(m_total_ext_count, AMSRoadShowMode::AMS_ROAD_MODE_AMS_LITE);
@@ -1556,7 +1558,7 @@ void AMSControl::SetAmsStep(std::string ams_id, std::string canid, AMSPassRoadTy
     //Set path length in different case
     model  = ams->get_ams_model();
 
-    if (ams->get_can_count() == GENERIC_AMS_SLOT_NUM) {
+    if (ams->get_can_count() >= GENERIC_AMS_SLOT_NUM) {
         length = left ? 129 : 145;
     } else if (ams->get_can_count() == 1) {
         for (auto it : pair_id){

@@ -85,6 +85,7 @@ public:
     bool            is_slot_placeholder = false;  // Orca: True for empty tray slots from pull-mode agents
     int             hold_count = 0;
     int             remain = 0;         // filament remain: 0 ~ 100
+    int             zone_humidity_percent = -1; // Orca: AMS 3H, humidity of the drying zone the slot sits in; -1 unknown
 
 public:
     // operators

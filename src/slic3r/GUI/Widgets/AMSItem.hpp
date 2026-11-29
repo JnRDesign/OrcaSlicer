@@ -5,6 +5,7 @@
 #include "StaticBox.hpp"
 #include "StepCtrl.hpp"
 #include "Button.hpp"
+#include "Label.hpp"
 #include "../DeviceManager.hpp"
 #include "slic3r/GUI/Event.hpp"
 #include "slic3r/GUI/AmsMappingPopup.hpp"
@@ -192,6 +193,14 @@ enum FilamentStepType {
 #define AMS_PANEL_SIZE wxSize(FromDIP(264), FromDIP(150))
 
 #define GENERIC_AMS_SLOT_NUM 4
+#define MULTI_SLOT_AMS_GAP 1
+
+// Orca: a unit with more than GENERIC_AMS_SLOT_NUM slots (the H3C AMS 3H has nine) is drawn as it sits:
+// even-numbered slots in the back row, odd-numbered slots in the front row, MULTI_SLOT_AMS_GAP apart so
+// five spools fit the width of a four-slot unit.
+inline bool is_multi_slot_ams(size_t can_count) { return can_count > GENERIC_AMS_SLOT_NUM; }
+// Orca: back row of a multi-slot unit: slots 2, 4, 6, 8 (0-based index odd); the front row holds 1, 3, 5, 7, 9.
+inline bool is_multi_slot_back_row(int slot_index) { return slot_index % 2 == 1; }
 #define MAX_AMS_NUM_IN_PANEL 2
 
 struct Caninfo
@@ -207,6 +216,7 @@ struct Caninfo
     float           k = 0.0f;
     float           n = 0.0f;
     std::vector<wxColour> material_cols;
+    int             humidity_percent = -1; // Orca: AMS 3H, humidity of the slot's drying zone; -1 unknown
 
 public:
     bool operator==(const Caninfo& other) const
@@ -221,7 +231,8 @@ public:
             filament_id == other.filament_id &&
             k == other.k &&
             n == other.n &&
-            material_cols == other.material_cols)
+            material_cols == other.material_cols &&
+            humidity_percent == other.humidity_percent)
         {
             return true;
         }
@@ -330,6 +341,9 @@ public:
 
 public:
     void        UpdateInfo(std::string ams_id, Caninfo info);
+    // Orca: label the slot by its number (1-9), as Bambu Studio labels a rack AMS's slots by the nozzle
+    // each one feeds; on the H3C slot N feeds nozzle N.
+    void        ShowSlotNumber();
 
     std::string GetCanId() const { return m_info.can_id; };
 
@@ -340,6 +354,7 @@ public:
 
 protected:
     void create(wxWindow *parent, wxWindowID id, const wxPoint &pos, const wxSize &size);
+    bool m_show_slot_number{false};
 
     void on_timer(wxTimerEvent &event);
     void OnEnterWindow(wxMouseEvent &evt);
@@ -751,6 +766,7 @@ protected:
     void         paintEvent(wxPaintEvent &evt);
     void         render(wxDC &dc);
     void         doRender(wxDC &dc);
+    void         render_multi_slot_preview(wxDC &dc, const wxSize &size);
 };
 
 
@@ -804,7 +820,7 @@ public:
 
     void     UpdateInfo(AMSinfo info);
     void     create(wxWindow *parent);
-    void     AddCan(Caninfo caninfo, int canindex, int maxcan, wxBoxSizer* sizer);
+    void     AddCan(Caninfo caninfo, int canindex, int maxcan, wxSizer* sizer);
     void     AddLiteCan(Caninfo caninfo, int canindex, wxGridSizer* sizer);
     void     SetDefSelectCan();
     void     SelectCan(std::string canid);
@@ -862,10 +878,11 @@ private:
     //std::map<std::string, AMSRoad*>     m_can_road_list;
     AMSRoadUpPart* m_panel_road = { nullptr };
     std::map<std::string, AMSrefresh*>  m_can_refresh_list;
+    std::map<std::string, Label*>        m_can_humidity_list; // Orca: multi-slot unit, zone humidity under each spool
     AMSHumidity* m_humidity = { nullptr };
 
     AMSinfo         m_info;
-    wxBoxSizer *    sizer_can = {nullptr};
+    wxSizer *       sizer_can = {nullptr};
     wxGridSizer*    sizer_can_extra = { nullptr };
     wxBoxSizer *    sizer_item = { nullptr };
     AMSExtImage*    m_ext_image = { nullptr };      //the ext image upon the ext ams
