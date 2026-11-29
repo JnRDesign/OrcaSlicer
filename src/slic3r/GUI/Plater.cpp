@@ -2140,10 +2140,49 @@ static std::optional<NozzleOption> deserialize_nozzle_option(const std::string& 
     return option;
 }
 
+// Orca: a single extruder with a hotend rack (H3C) has no left/right choice to make, so its nozzle option is
+// read straight from the printer: the nozzles counted by volume type, at the diameter most of them have.
+// Nozzles of another diameter are left out, since one plate is sliced for a single nozzle diameter.
+static std::optional<NozzleOption> s_single_extruder_rack_option(MachineObject* obj)
+{
+    const auto groups = obj->GetNozzleSystem()->GetNozzleGroups();
+    std::map<std::string, int> count_per_diameter;
+    for (const auto& group : groups)
+        count_per_diameter[group.diameter] += group.nozzle_count;
+    if (count_per_diameter.empty())
+        return std::nullopt;
+
+    const auto most_common = std::max_element(count_per_diameter.begin(), count_per_diameter.end(),
+                                              [](const auto& a, const auto& b) { return a.second < b.second; });
+    NozzleOption option;
+    option.diameter = most_common->first;
+    for (const auto& group : groups)
+        if (group.diameter == option.diameter)
+            option.extruder_nozzle_stats[MAIN_EXTRUDER_ID][group.volume_type] += group.nozzle_count;
+    return option;
+}
+
 std::optional<NozzleOption> Sidebar::priv::get_nozzle_options(MachineObject* obj, int extruder_count, bool support_multi_nozzle, bool is_manual)
 {
-    if (extruder_count < 2 || !support_multi_nozzle) {
+    if (!support_multi_nozzle)
         return std::nullopt;
+    if (extruder_count < 2) {
+        if (!obj || !obj->GetNozzleSystem())
+            return std::nullopt;
+        auto option = s_single_extruder_rack_option(obj);
+        if (!option)
+            return std::nullopt;
+        PresetBundle* preset_bundle = wxGetApp().preset_bundle;
+        if (!preset_bundle)
+            return std::nullopt;
+        bool clear_all = true;
+        for (const auto& stat : option->extruder_nozzle_stats[MAIN_EXTRUDER_ID]) {
+            setExtruderNozzleCount(preset_bundle, MAIN_EXTRUDER_ID, stat.first, stat.second, clear_all);
+            clear_all = false;
+        }
+        // The counts are the printer's: keep a manual flow switch from collapsing them, and refresh the badge.
+        setNozzleStatsFromMachine(true);
+        return option;
     }
     if (!obj || !obj->GetNozzleSystem()) return std::nullopt;
     auto nozzle_system = obj->GetNozzleSystem();
@@ -3228,6 +3267,9 @@ Sidebar::Sidebar(Plater *parent)
         // enable_nozzle_count_edit).
         p->left_extruder->SetOnHoverClick([]() { GUI::manuallySetNozzleCount(0); });
         p->right_extruder->SetOnHoverClick([]() { GUI::manuallySetNozzleCount(1); });
+        // Orca: a single extruder with a hotend rack (H3C) edits its nozzle counts too; the button is enabled
+        // only for such printers (enable_nozzle_count_edit).
+        p->single_extruder->SetOnHoverClick([]() { GUI::manuallySetNozzleCount(0); });
         p->single_extruder->SetEditEnabled(false);
         // Orca: keep the floating switcher icon aligned with the left extruder's AMS row when the
         // extruder card is resized (the overlay is absolutely positioned, not managed by a sizer).
@@ -6665,6 +6707,7 @@ void Sidebar::enable_nozzle_count_edit(bool enable)
         return;
     p->left_extruder->SetEditEnabled(enable);
     p->right_extruder->SetEditEnabled(enable);
+    p->single_extruder->SetEditEnabled(enable);
 }
 
 void Sidebar::update_dynamic_filament_list()
