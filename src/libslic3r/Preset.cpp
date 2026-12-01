@@ -3984,43 +3984,44 @@ size_t PresetCollection::first_visible_idx() const
     return first_visible;
 }
 
-size_t PresetCollection::first_visible_idx_by_type(const std::string& filament_type) const
+size_t PresetCollection::first_visible_idx_by_type(const std::string& filament_type, const std::string& filament_vendor) const
 {
     size_t start = m_default_suppressed ? m_num_default_presets : 0;
 
-    // Find the first visible, compatible, system base preset whose filament_type matches target.
-    auto find_by_type = [&](const std::string& target) -> size_t {
+    // Find the first visible, compatible, system base preset whose filament_type matches target,
+    // of the given vendor when there is one.
+    auto find_by_type = [&](const std::string& target, const std::string& vendor) -> size_t {
         for (size_t i = start; i < m_presets.size(); ++i) {
             const auto& p = m_presets[i];
             if (p.is_visible && p.is_compatible && p.is_system
                 && get_preset_base(p) == &p
-                && p.config.opt_string("filament_type", 0u) == target)
+                && p.config.opt_string("filament_type", 0u) == target
+                && (vendor.empty() || boost::iequals(p.config.opt_string("filament_vendor", 0u), vendor)))
                 return i;
         }
         return size_t(-1);
     };
 
     // 1. Exact filament_type match
-    size_t idx = find_by_type(filament_type);
-    if (idx != size_t(-1))
-        return idx;
-
     // 2. Base type fallback: strip modifier after first space
     //    e.g. "PLA High Speed" -> "PLA"
     //    Dash-separated types like "PA-CF", "PET-CF" are distinct materials, not modifiers.
-    auto sep = filament_type.find(' ');
-    if (sep != std::string::npos) {
-        idx = find_by_type(filament_type.substr(0, sep));
-        if (idx != size_t(-1))
-            return idx;
-    }
+    auto find_by_vendor = [&](const std::string& vendor) -> size_t {
+        size_t idx = find_by_type(filament_type, vendor);
+        auto   sep = filament_type.find(' ');
+        if (idx == size_t(-1) && sep != std::string::npos)
+            idx = find_by_type(filament_type.substr(0, sep), vendor);
+        return idx;
+    };
 
-    return size_t(-1);
+    // The vendor's own preset first; with no vendor, or none of its presets, any preset of the type.
+    size_t idx = filament_vendor.empty() ? size_t(-1) : find_by_vendor(filament_vendor);
+    return idx != size_t(-1) ? idx : find_by_vendor(std::string());
 }
 
-std::string PresetCollection::filament_id_by_type(const std::string& filament_type) const
+std::string PresetCollection::filament_id_by_type(const std::string& filament_type, const std::string& filament_vendor) const
 {
-    const size_t idx = first_visible_idx_by_type(filament_type);
+    const size_t idx = first_visible_idx_by_type(filament_type, filament_vendor);
     return idx == size_t(-1) ? std::string() : preset(idx).filament_id;
 }
 
