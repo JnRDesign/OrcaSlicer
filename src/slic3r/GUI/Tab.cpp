@@ -151,6 +151,9 @@ static void validate_custom_gcode_cb(Tab* tab, const wxString& title, const t_co
 
 static const std::vector<std::string> plate_keys = { "curr_bed_type", "skirt_start_angle", "first_layer_print_sequence", "first_layer_sequence_choice", "other_layers_print_sequence", "other_layers_sequence_choice", "print_sequence", "spiral_mode"};
 
+// app config: whether the process tab copies each change to the extruders the copy button would copy it to
+static const char *const AUTO_SYNC_EXTRUDERS_KEY = "auto_sync_extruder_params";
+
 static std::pair<std::string, std::string> extruder_variant_keys[]{
     {},                                                  // invalid
     {"print_extruder_id", "print_extruder_variant"},     // Preset::TYPE_PRINT
@@ -612,6 +615,23 @@ void Tab::create_preset_tab()
         m_variant_sizer->AddStretchSpacer(1);
         m_variant_sizer->Add(right_sizer, 0, wxALIGN_CENTER);
         left_sizer->Add(icon               , 0, wxALIGN_CENTER | wxLEFT , m_em_unit);
+        // Orca: the process tab can copy each change as it is made, instead of on a press of the copy button.
+        if (m_type == Preset::TYPE_PRINT) {
+            const wxString tooltip = _L("Copy each change to the other extruders that can take it, as the copy button does.");
+            auto auto_sync = new ::CheckBox(panel);
+            auto_sync->SetValue(wxGetApp().app_config->get_bool(AUTO_SYNC_EXTRUDERS_KEY));
+            auto_sync->SetToolTip(tooltip);
+            auto_sync->Bind(wxEVT_TOGGLEBUTTON, [auto_sync](wxCommandEvent &evt) {
+                evt.Skip();
+                wxGetApp().app_config->set_bool(AUTO_SYNC_EXTRUDERS_KEY, auto_sync->GetValue());
+            });
+            // TRN A checkbox beside the button that copies settings from one extruder to the others.
+            auto auto_sync_label = new Label(panel, _L("Copy automatically"));
+            auto_sync_label->SetFont(Label::Body_11);
+            auto_sync_label->SetToolTip(tooltip);
+            right_sizer->Add(auto_sync, 0, wxALIGN_CENTER | wxRIGHT, FromDIP(4));
+            right_sizer->Add(auto_sync_label, 0, wxALIGN_CENTER | wxRIGHT, m_em_unit);
+        }
         right_sizer->Add(m_extruder_sync_box, 0, wxALIGN_CENTER | wxRIGHT, m_em_unit);
 
         m_main_sizer->Add(m_variant_sizer, 0, wxEXPAND | wxTOP, m_em_unit);
@@ -2119,6 +2139,8 @@ void Tab::on_value_change(const std::string& opt_key, const boost::any& value)
     if (wxGetApp().plater() == nullptr) {
         return;
     }
+
+    auto_sync_extruders(opt_key);
 
     // The bed-area point option cannot store collision-volume syntax. Offer to
     // copy it to the volume setting while retaining the area's previous value.
@@ -9673,6 +9695,37 @@ void Tab::sync_excluder()
             m_active_page->update_visibility(m_mode, true);
         m_page_view->GetParent()->Layout();
     }
+}
+
+void Tab::auto_sync_extruders(const std::string &opt_id)
+{
+    if (m_type != Preset::TYPE_PRINT || !m_extruder_switch_variants || !wxGetApp().app_config->get_bool(AUTO_SYNC_EXTRUDERS_KEY))
+        return;
+    const size_t sep = opt_id.find('#');
+    if (sep == std::string::npos)
+        return;
+    const std::string key    = opt_id.substr(0, sep);
+    auto             *values = print_options_with_variant.count(key) > 0 ? dynamic_cast<ConfigOptionVectorBase *>(m_config->option(key)) : nullptr;
+    if (values == nullptr)
+        return;
+
+    // The copy button's rule: a value goes to an extruder with the same drive, at the active nozzle's variant.
+    const auto            *extruders = m_preset_bundle->printers.get_edited_preset().config.option<ConfigOptionEnumsGeneric>("extruder_type");
+    const int              source    = get_current_active_extruder();
+    const NozzleVolumeType nozzle    = get_actual_nozzle_volume_type(source);
+    const auto            &variant_keys = extruder_variant_keys[Preset::TYPE_PRINT];
+    auto index_of = [&](int extruder) {
+        const int index = m_config->get_index_for_extruder(extruder + 1, variant_keys.first, ExtruderType(extruders->values[extruder]), nozzle,
+                                                           variant_keys.second);
+        return index < int(values->size()) ? index : -1;
+    };
+    const std::vector<int> targets = get_extruder_sync_targets(source);
+    const int              from    = targets.empty() ? -1 : index_of(source);
+    if (from < 0)
+        return;
+    for (int target : targets)
+        if (const int to = index_of(target); to >= 0 && to != from)
+            values->set_at(values, to, from);
 }
 
 void Tab::compatible_widget_reload(PresetDependencies &deps)

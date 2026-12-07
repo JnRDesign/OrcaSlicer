@@ -558,6 +558,8 @@ public:
     void        update_extruder_variants(int extruder_id = -1, bool reload = true);
     void        switch_excluder(int extruder_id = -1, bool reload = true);
     void        sync_excluder();
+    // Copies the changed value of a per-extruder process option to the extruders sync_excluder() would, when the user asked for that.
+    void        auto_sync_extruders(const std::string &opt_id);
 	void        parse_extruder_selection(int selection, int &extruder_id, NozzleVolumeType &nozzle_type);
     int         calculate_selection_index_for_extruder(int extruder_id, NozzleVolumeType nozzle_type);
 	std::vector<int> get_extruder_sync_targets(int extruder_id);
