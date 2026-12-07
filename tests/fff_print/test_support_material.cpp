@@ -12,6 +12,7 @@
 #include "libslic3r/ExPolygon.hpp"
 #include "libslic3r/ExtrusionEntity.hpp"
 #include "libslic3r/ExtrusionEntityCollection.hpp"
+#include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/Point.hpp"
 #include "libslic3r/Polygon.hpp"
 #include "libslic3r/Layer.hpp"
@@ -395,6 +396,57 @@ TEST_CASE("An overhang sliced with support off reports that support is needed", 
 TEST_CASE("The no-check flag skips the support-needed check", "[SupportMaterial]")
 {
     CHECK(support_needed_statuses(true).empty());
+}
+
+// A 20mm block and, 10mm beside it, a 5mm cube that starts 5mm above the bed: nothing is under its first layer.
+static TriangleMesh block_with_floating_cube()
+{
+    TriangleMesh model = make_cube(20, 20, 10);                        // block [0,20]x[0,20]x[0,10]
+    TriangleMesh cube  = make_cube(5, 5, 5);    cube.translate(30, 0, 5); // cube  [30,35]x[0,5]x[5,10]
+    model.merge(cube);
+    return model;
+}
+
+TEST_CASE("The floating region warning carries the height of the lowest floating layer", "[SupportMaterial]")
+{
+    const double layer_height = 0.2;
+    Slic3r::Print print;
+    Slic3r::Model model;
+    Slic3r::Test::init_print({ block_with_floating_cube() }, print, model, {
+        { "enable_support",             0 },
+        { "enforce_support_layers",     0 },
+        { "layer_height",               layer_height },
+        { "initial_layer_print_height", layer_height },
+    });
+    GCodeProcessorResult result;
+    Slic3r::Test::gcode(print, &result);
+
+    // The cube's bottom at 5mm is a layer boundary, so its first layer is the one from 5mm to 5.2mm.
+    const double       cube_bottom = 5.;
+    const double       expected_z  = cube_bottom + layer_height;
+    const PrintObject &object      = *print.objects().front();
+    REQUIRE(! object.floating_regions().empty());
+    const FloatingRegionLayer &lowest = object.floating_regions().front();
+    CHECK_THAT(lowest.print_z, Catch::Matchers::WithinAbs(expected_z, EPSILON));
+    CHECK(lowest.layer_id + 1 == size_t(std::lround(expected_z / layer_height)));
+    const Vec2d size = unscale(get_extents(lowest.regions).size());
+    CHECK_THAT(size.x(), Catch::Matchers::WithinAbs(5., 0.1));
+    CHECK_THAT(size.y(), Catch::Matchers::WithinAbs(5., 0.1));
+
+    const PrintStateBase::StateWithWarnings state = object.step_state_with_warnings(posSupportMaterial);
+    const auto warning = std::find_if(state.warnings.begin(), state.warnings.end(), [](const PrintStateBase::Warning &w) {
+        return w.message_id == PrintStateBase::SlicingNeedSupportOn;
+    });
+    REQUIRE(warning != state.warnings.end());
+    CHECK_THAT(warning->print_z, Catch::Matchers::WithinAbs(expected_z, EPSILON));
+
+    // The preview gets each instance's regions, moved to where the instance prints.
+    REQUIRE(result.floating_regions.size() == object.floating_regions().size() * object.instances().size());
+    CHECK_THAT(result.floating_regions.front().first, Catch::Matchers::WithinAbs(expected_z, 1e-3));
+    const BoundingBox in_object = get_extents(lowest.regions);
+    const BoundingBox on_plate  = get_extents(result.floating_regions.front().second);
+    CHECK(on_plate.min.x() == in_object.min.x() + object.instances().front().shift.x());
+    CHECK(on_plate.min.y() == in_object.min.y() + object.instances().front().shift.y());
 }
 
 SCENARIO("Support layer Z honors contact distance", "[SupportMaterial]")

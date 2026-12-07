@@ -4,6 +4,7 @@
 #include "libslic3r/CommonDefs.hpp"
 #include "libslic3r/libslic3r.h"
 #include "libslic3r/BoundingBox.hpp"
+#include "libslic3r/ExPolygon.hpp"
 #include "libslic3r/Polygon.hpp"
 #include "libslic3r/Config.hpp"
 #include "libslic3r/ArcFitter.hpp"
@@ -213,6 +214,9 @@ inline constexpr float DEFAULT_FILAMENT_DENSITY = 1.245f;
             }
         };
         ConflictResultOpt conflict_result;
+        // Orca: the regions that would print in the air without support (PrintObject::floating_regions()), each
+        // object instance's own in the plate's coordinates, by their layer's print Z, for the preview to mark.
+        std::vector<std::pair<float, ExPolygons>> floating_regions;
         GCodeCheckResult  gcode_check_result;
         FilamentPrintableResult filament_printable_reuslt;
         // The per-filament -> logical-nozzle grouping the slicer computed for this
@@ -479,6 +483,7 @@ inline constexpr float DEFAULT_FILAMENT_DENSITY = 1.245f;
             gcode_check_result = std::forward<Other>(other).gcode_check_result;
             limit_filament_maps = std::forward<Other>(other).limit_filament_maps;
             filament_printable_reuslt = std::forward<Other>(other).filament_printable_reuslt;
+            floating_regions = std::forward<Other>(other).floating_regions;
             // Orca: copy the shared grouping result so a copied result keeps it (shared_ptr =>
             // memory-safe), rather than leaving a stale pointer on the target. No g-code effect either way.
             nozzle_group_result = std::forward<Other>(other).nozzle_group_result;

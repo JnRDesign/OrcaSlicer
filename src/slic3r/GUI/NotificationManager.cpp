@@ -11,6 +11,7 @@
 #include "MainFrame.hpp"
 #include "Tab.hpp"
 #include "libslic3r/Config.hpp"
+#include "libslic3r/LocalesUtils.hpp"
 #include "libslic3r/PrintBase.hpp"
 #include "libslic3r/PresetBundle.hpp"
 #include "format.hpp"
@@ -2098,7 +2099,7 @@ void NotificationManager::push_slicing_error_notification(const std::string &tex
 	push_notification_data({ NotificationType::SlicingError, NotificationLevel::ErrorNotificationLevel, 0,  _u8L("Error:") + "\n" + text, link, callback }, 0);
 	set_slicing_progress_hidden();
 }
-void NotificationManager::push_slicing_warning_notification(const std::string& text, bool gray, ModelObject const * obj, ObjectID oid, int warning_step, int warning_msg_id, NotificationLevel level/* = NotificationLevel::WarningNotificationLevel*/)
+void NotificationManager::push_slicing_warning_notification(const std::string& text, bool gray, ModelObject const * obj, ObjectID oid, int warning_step, int warning_msg_id, NotificationLevel level/* = NotificationLevel::WarningNotificationLevel*/, double print_z/* = -1.*/)
 {
 	std::function<bool(wxEvtHandler*)> callback;
 	if (obj) {
@@ -2114,6 +2115,15 @@ void NotificationManager::push_slicing_warning_notification(const std::string& t
 	}
     auto link = callback ? _u8L("Jump to") : "";
     if (obj) link += std::string(" [") + obj->name + "]";
+	// Orca: a warning about a layer links to that layer in the Preview.
+	if (obj && print_z >= 0.) {
+		callback = [print_z](wxEvtHandler*) {
+			wxGetApp().plater()->show_layers_up_to_z(print_z);
+			return false;
+		};
+		// TRN Link of a slicing warning. %1% is a height in mm.
+		link = format(_u8L("Show the layer at Z = %1% mm"), float_to_string_decimal_point(print_z, 2));
+	}
 	NotificationData data { NotificationType::SlicingWarning, level, 0,  _u8L("Warning:") + "\n" + text, link, callback };
 
 	data.sub_msg_id = warning_msg_id;

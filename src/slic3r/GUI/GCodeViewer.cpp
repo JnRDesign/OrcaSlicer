@@ -9,6 +9,7 @@
 #include "libslic3r/Model.hpp"
 #include "libslic3r/Utils.hpp"
 #include "libslic3r/LocalesUtils.hpp"
+#include "libslic3r/Tesselate.hpp"
 #include "libslic3r/PresetBundle.hpp"
 #include "libslic3r/IMEXHelpers.hpp"
 #include "libslic3r/IMEXZones.hpp"
@@ -1958,6 +1959,9 @@ void GCodeViewer::load_as_gcode(const GCodeProcessorResult& gcode_result, const 
     //BBS
     m_conflict_result = gcode_result.conflict_result;
     if (m_conflict_result) { m_conflict_result.value().layer = m_viewer.get_layer_id_at(static_cast<float>(m_conflict_result.value()._height)); }
+    m_floating_regions = gcode_result.floating_regions;
+    m_floating_regions_model.reset();
+    m_floating_regions_z_range = { 0.0f, -1.0f };
 
     m_gcode_check_result = gcode_result.gcode_check_result;
 
@@ -2061,6 +2065,9 @@ void GCodeViewer::reset()
     m_support_masses.clear();
     m_left_extruder_filament.clear();
     m_right_extruder_filament.clear();
+    m_floating_regions.clear();
+    m_floating_regions_model.reset();
+    m_floating_regions_z_range = { 0.0f, -1.0f };
     m_sequential_view.gcode_window.reset();
     m_contained_in_bed = true;
 }
@@ -2296,6 +2303,7 @@ void GCodeViewer::render_scene(int canvas_width, int canvas_height)
         return;
 
     render_toolpaths();
+    render_floating_regions();
     // ORCA: the markers write depth, which would hide the translucent toolpaths behind them
     if (!m_viewer.has_translucent_toolpaths())
         render_markers(canvas_width, canvas_height);
@@ -3831,6 +3839,51 @@ void GCodeViewer::render_toolpaths()
         imgui.end();
     }
 #endif // ENABLE_NEW_GCODE_VIEWER_DEBUG
+}
+
+// Orca: a slicing warning about floating regions links to their layer (Plater::show_layers_up_to_z()); drawn just
+// above the top of their layer, they show where that layer's toolpaths start in the air. The toolpaths of the
+// layers above hide them again. Their coordinates are the print's, which a belt printer's preview is not drawn in.
+void GCodeViewer::render_floating_regions()
+{
+    if (m_floating_regions.empty() || m_machine_frame_transform_active || !m_belt_layer_zs.empty())
+        return;
+    const std::vector<double>   zs    = get_layers_zs();
+    const std::array<size_t, 2> range = get_layers_z_range();
+    if (zs.empty() || range[0] > range[1] || range[1] >= zs.size())
+        return;
+    const std::array<float, 2> z_range = { float(zs[range[0]] - epsilon()), float(zs[range[1]] + epsilon()) };
+    if (z_range != m_floating_regions_z_range) {
+        m_floating_regions_z_range = z_range;
+        m_floating_regions_model.reset();
+        GLModel::Geometry data;
+        data.format = { GLModel::Geometry::EPrimitiveType::Triangles, GLModel::Geometry::EVertexLayout::P3 };
+        data.color  = ColorRGBA::RED();
+        for (const auto& [z, regions] : m_floating_regions) {
+            if (z < z_range[0] || z > z_range[1])
+                continue;
+            for (const Vec3d& v : triangulate_expolygons_3d(regions, z + 0.02)) {
+                data.add_vertex(Vec3f(v.cast<float>()));
+                const unsigned int count = static_cast<unsigned int>(data.vertices_count());
+                if (count % 3 == 0)
+                    data.add_triangle(count - 3, count - 2, count - 1);
+            }
+        }
+        if (!data.is_empty())
+            m_floating_regions_model.init_from(std::move(data));
+    }
+    if (!m_floating_regions_model.is_initialized())
+        return;
+
+    GLShaderProgram* shader = wxGetApp().get_shader("flat");
+    if (shader == nullptr)
+        return;
+    const Camera& camera = wxGetApp().plater()->get_camera();
+    shader->start_using();
+    shader->set_uniform("view_model_matrix", camera.get_view_matrix());
+    shader->set_uniform("projection_matrix", camera.get_projection_matrix());
+    m_floating_regions_model.render();
+    shader->stop_using();
 }
 
 void GCodeViewer::render_shells()

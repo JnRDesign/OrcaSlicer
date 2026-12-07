@@ -4391,6 +4391,15 @@ std::string Print::export_gcode(const std::string& path_template, GCodeProcessor
     //BBS
     if (result != nullptr) {
         result->conflict_result = m_conflict_result;
+        // Orca: read by the preview alone, so it does not change the emitted g-code either.
+        result->floating_regions.clear();
+        for (const PrintObject *object : m_objects)
+            for (const FloatingRegionLayer &layer : object->floating_regions())
+                for (const PrintInstance &instance : object->instances()) {
+                    ExPolygons regions = layer.regions;
+                    translate(regions, instance.shift);
+                    result->floating_regions.emplace_back(float(layer.print_z), std::move(regions));
+                }
         // Surface the slicer's per-filament nozzle grouping onto the post-slice result
         // the device GUI reads. This is the static L/R + rack subset the multi-nozzle path computes;
         // null for single-nozzle prints where nothing computes it. It is assigned after g-code

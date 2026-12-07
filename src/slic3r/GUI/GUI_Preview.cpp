@@ -48,6 +48,7 @@
 #include "libslic3r/Model.hpp"
 #include "libslic3r/MultiMaterialSegmentation.hpp"
 #include "slic3r/GUI/GCodeViewer.hpp"
+#include "slic3r/GUI/Operations/PlateOps.hpp"
 #include "slic3r/GUI/PartPlate.hpp"
 #include "slic3r/GUI/Selection.hpp"
 
@@ -543,6 +544,27 @@ void Preview::update_layers_slider_mode()
     m_layers_slider->SetModeAndOnlyExtruder(one_extruder_printed_model, only_extruder, can_change_color);
 }
 
+void Preview::show_layers_up_to_z(double print_z)
+{
+    m_layers_up_to_z = print_z;
+    apply_layers_up_to_z();
+}
+
+void Preview::apply_layers_up_to_z()
+{
+    // Only a viewer that holds the current plate's toolpaths has its layers; update_layers_slider() comes back here.
+    if (!m_layers_up_to_z || !Ops::layer_count())
+        return;
+    GCodeViewer& viewer = m_canvas->get_gcode_viewer();
+    const int    tick   = viewer.get_layers_slider()->get_tick_from_value(*m_layers_up_to_z, true);
+    m_layers_up_to_z.reset();
+    if (tick < 0)
+        return;
+    viewer.show_layer_range(0, tick);
+    m_canvas->set_as_dirty();
+    m_canvas->request_extra_frame();
+}
+
 void Preview::update_layers_slider(const std::vector<double>& layers_z, bool keep_z_range)
 {
     IMSlider *m_layers_slider = m_canvas->get_gcode_viewer().get_layers_slider();
@@ -638,6 +660,8 @@ void Preview::update_layers_slider(const std::vector<double>& layers_z, bool kee
             if (i < min_solid_height) continue;
         }
     }
+
+    apply_layers_up_to_z();
 }
 
 //BBS: add only gcode mode

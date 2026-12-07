@@ -91,6 +91,14 @@ enum SupportNecessaryType {
     LargeOverhang,
 };
 
+// Orca: one layer's regions that made is_support_necessary() ask for support, in the object's coordinates.
+struct FloatingRegionLayer
+{
+    size_t     layer_id; // Layer::id(): the raft layers count
+    coordf_t   print_z;
+    ExPolygons regions;
+};
+
 namespace FillAdaptive {
     struct Octree;
     struct OctreeDeleter;
@@ -544,6 +552,8 @@ public:
     void         get_certain_layers(float start, float end, std::vector<LayerPtrs> &out, std::vector<BoundingBox> &boundingbox_objects);
     Points       get_instances_shift_without_plate_offset() const;
     PrintObject* get_shared_object() const { return m_shared_object; }
+    // Orca: where the support necessity check found floating regions or cantilevers, lowest layer first.
+    const std::vector<FloatingRegionLayer>& floating_regions() const { return m_floating_regions; }
     void         set_shared_object(PrintObject *object);
     void         clear_shared_object();
     void         copy_layers_from_shared_object();
@@ -674,6 +684,7 @@ private:
     AdaptiveInfillFields prepare_adaptive_infill_fields() const;
 
     // BBS
+    // Orca: also records the regions it found in m_floating_regions.
     SupportNecessaryType is_support_necessary();
 
     // XYZ in scaled coordinates
@@ -731,6 +742,8 @@ private:
     ExtrusionEntityCollection               m_skirt;
 
     PrintObject*                            m_shared_object{ nullptr };
+    // Orca: the regions the support necessity check found, lowest layer first; empty unless it warned.
+    std::vector<FloatingRegionLayer>        m_floating_regions;
 
     // Belt printer: global Z offset applied to this object's layers for shear positioning.
     double                                  m_belt_global_z_offset { 0.0 };

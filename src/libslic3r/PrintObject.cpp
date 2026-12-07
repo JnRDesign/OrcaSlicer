@@ -17,6 +17,7 @@
 #include "Geometry.hpp"
 #include "I18N.hpp"
 #include "Layer.hpp"
+#include "LocalesUtils.hpp"
 #include "MutablePolygon.hpp"
 #include "PerimeterGenerator.hpp"
 #include "PrintBase.hpp"
@@ -1002,6 +1003,7 @@ void PrintObject::generate_support_material(bool with_belt_brim)
 {
     if (this->set_started(posSupportMaterial)) {
         this->clear_support_layers();
+        m_floating_regions.clear();
 
         if(!has_support() && !m_print->get_no_check_flag()) {
             // BBS: pop a warning if objects have significant amount of overhangs but support material is not enabled
@@ -1022,7 +1024,23 @@ void PrintObject::generate_support_material(bool with_belt_brim)
                     {Cantilever,L("It seems object %1% has a floating cantilever. Please re-orient the object or enable support generation.")},
                     {LargeOverhang,L("It seems object %1% has large overhangs. Please re-orient the object or enable support generation.")} };
                 std::string warning_message = Slic3r::format(messages[sntype], this->model_object()->name);
-                this->active_step_add_warning(PrintStateBase::WarningLevel::NON_CRITICAL, warning_message, PrintStateBase::SlicingNeedSupportOn);
+                // Orca: say where the lowest one is, and hand its height to the warning's link to the preview.
+                double warning_print_z = -1.;
+                if (!m_floating_regions.empty()) {
+                    const FloatingRegionLayer &lowest = m_floating_regions.front();
+                    const Vec2d                size   = unscale(get_extents(lowest.regions).size());
+                    std::string                where;
+                    if (sntype == SharpTail)
+                        // TRN %1% is a layer number, %2% its height in mm, %3% and %4% the region's width and depth in mm.
+                        where = L("The lowest floating region is at layer %1%, Z = %2% mm, and is about %3% x %4% mm.");
+                    else
+                        // TRN %1% is a layer number, %2% its height in mm, %3% and %4% the cantilever's width and depth in mm.
+                        where = L("The lowest floating cantilever is at layer %1%, Z = %2% mm, and is about %3% x %4% mm.");
+                    warning_message += " " + Slic3r::format(where, lowest.layer_id + 1, float_to_string_decimal_point(lowest.print_z, 2),
+                                                            float_to_string_decimal_point(size.x(), 1), float_to_string_decimal_point(size.y(), 1));
+                    warning_print_z = lowest.print_z;
+                }
+                this->active_step_add_warning(PrintStateBase::WarningLevel::NON_CRITICAL, warning_message, PrintStateBase::SlicingNeedSupportOn, warning_print_z);
             }
 
 #if 0
@@ -6901,13 +6919,23 @@ SupportNecessaryType PrintObject::is_support_necessary()
     TreeSupport tree_support(*this, m_slicing_params);
     tree_support.support_type = SupportType::stTreeAuto; // need to set support type to fully utilize the power of feature detection
     tree_support.detect_overhangs(true);
-    this->clear_support_layers();
+    SupportNecessaryType type = NoNeedSupp;
     if (tree_support.has_sharp_tails)
-        return SharpTail;
+        type = SharpTail;
     else if (tree_support.has_cantilever && tree_support.max_cantilever_dist > cantilevel_dist_thresh)
-        return Cantilever;
+        type = Cantilever;
 
-    return NoNeedSupp;
+    // Orca: keep where they are, so the warning can say it and the preview can show it. The bottom layer's
+    // sharp tails rest on the bed, and detect_overhangs() does not count them either.
+    m_floating_regions.clear();
+    if (type != NoNeedSupp)
+        for (const Layer *layer : m_layers) {
+            const ExPolygons &regions = type == SharpTail ? layer->sharp_tails : layer->cantilevers;
+            if (layer->lower_layer != nullptr && !regions.empty())
+                m_floating_regions.push_back({ layer->id(), layer->print_z, regions });
+        }
+    this->clear_support_layers();
+    return type;
 }
 
 static void project_triangles_to_slabs(ConstLayerPtrsAdaptor layers, const indexed_triangle_set &custom_facets, const Transform3f &tr, bool seam, std::vector<Polygons> &out)

@@ -2718,6 +2718,7 @@ void GCodeProcessorResult::reset() {
     object_masses.clear();
     body_masses.clear();
     support_masses.clear();
+    floating_regions.clear();
     clear_and_shrink(lines_ends);
     printable_area = Pointfs();
     //BBS: add bed exclude area
