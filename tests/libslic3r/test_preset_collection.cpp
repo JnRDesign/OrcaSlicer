@@ -18,6 +18,7 @@ struct FilamentSpec
     const char* name;
     const char* filament_id;
     const char* filament_type;
+    const char* filament_vendor = "Generic";
 };
 
 // A standalone filament collection of visible, compatible system base presets.
@@ -29,6 +30,7 @@ struct FilamentCollection : public PresetCollection
         for (const FilamentSpec& spec : specs) {
             DynamicPrintConfig config(default_preset().config);
             config.option<ConfigOptionStrings>("filament_type", true)->values = {spec.filament_type};
+            config.option<ConfigOptionStrings>("filament_vendor", true)->values = {spec.filament_vendor};
             load_preset(std::string(), spec.name, config, /*select=*/false);
         }
         // A second pass: load_preset() keeps the presets sorted, so earlier references can move.
@@ -63,6 +65,20 @@ TEST_CASE("A filament type with no visible preset resolves to no preset, not ano
 {
     const FilamentCollection filaments({{"Generic PLA", "PLA-GENERIC", "PLA"}});
     CHECK(filaments.filament_id_by_type("ABS").empty());
+}
+
+TEST_CASE("A filament type and vendor resolve to that vendor's preset", "[PresetCollection]")
+{
+    const FilamentCollection filaments({{"Elegoo PLA", "PLA-ELEGOO", "PLA", "Elegoo"}, {"Polymaker PLA", "PLA-POLYMAKER", "PLA", "Polymaker"}});
+    CHECK(filaments.filament_id_by_type("PLA") == "PLA-ELEGOO");
+    CHECK(filaments.filament_id_by_type("PLA", "polymaker") == "PLA-POLYMAKER");
+    CHECK(filaments.filament_id_by_type("PLA High Speed", "Polymaker") == "PLA-POLYMAKER");
+}
+
+TEST_CASE("A vendor with no preset of the type resolves to another vendor's preset", "[PresetCollection]")
+{
+    const FilamentCollection filaments({{"Elegoo PLA", "PLA-ELEGOO", "PLA", "Elegoo"}, {"Polymaker ABS", "ABS-POLYMAKER", "ABS", "Polymaker"}});
+    CHECK(filaments.filament_id_by_type("PLA", "Polymaker") == "PLA-ELEGOO");
 }
 
 TEST_CASE("A filament type with no visible preset has no preset index", "[PresetCollection]")
