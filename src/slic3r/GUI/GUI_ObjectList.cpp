@@ -703,9 +703,14 @@ void ObjectList::set_tooltip_for_item(const wxPoint& pt)
 
     m_tooltip_item = item;
     m_tooltip_col  = col;
-    // GTK leaves a shown tooltip where it is when it is set to the same text: remove it first, so it shows again at the pointer.
-    if (same_text && !tooltip.empty())
+#ifdef __WXGTK__
+    // GTK leaves a shown tooltip where it is when it is set to the same text. Remove it here so GTK
+    // hides it, and set the text on the next mouse move, which shows it again at the pointer.
+    if (same_text && !tooltip.empty()) {
         GetMainWindow()->UnsetToolTip();
+        return;
+    }
+#endif
     GetMainWindow()->SetToolTip(tooltip);
 }
 
