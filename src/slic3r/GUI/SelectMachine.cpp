@@ -4204,7 +4204,7 @@ void SelectMachineDialog::on_timer(wxTimerEvent &event)
     if (!obj_->GetFilaSystem()->HasAms()
         || obj_->ams_exist_bits == 0
         || !obj_->is_support_filament_backup
-        || !obj_->GetExtderSystem()->HasFilamentBackup()
+        || !obj_->GetFilaSystem()->GetAutoRefillMgr().HasRelation()
         || !obj_->GetFilaSystem()->IsAutoRefillEnabled()
         || !_HasAms(m_ams_mapping_result)) {
         if (m_ams_backup_tip->IsShown()) {
