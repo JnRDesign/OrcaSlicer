@@ -1368,11 +1368,6 @@ void PrintingTaskPanel::update_end_time(const wxString& text)
         m_staticText_progress_end->SetLabelText(text);
         m_staticText_progress_end->GetParent()->Layout();
     }
-    // H3C_P4: no end time, so no "+N" day box either
-    if (text == NA_STR && m_finish_day && m_finish_day->IsShown()) {
-        m_finish_day->Hide();
-        m_finish_day->GetParent()->Layout();
-    }
 }
 
 void PrintingTaskPanel::update_left_time(int mc_left_time, bool is_printing_finished)
@@ -1413,19 +1408,6 @@ void PrintingTaskPanel::update_left_time(int mc_left_time, bool is_printing_fini
         end_time_text = NA_STR;
 
     update_end_time(end_time_text);
-
-    // H3C_P4: Studio's "+N" day box when the print ends on a later calendar day
-    if (m_finish_day) {
-        const int      day_offset = (end_time.empty() || is_printing_finished) ? 0 : s_h3c_finish_day_offset(mc_left_time);
-        const wxString day_text   = day_offset > 0 ? wxString::Format("+%d", day_offset) : wxString();
-        if (m_finish_day->GetText() != day_text || m_finish_day->IsShown() != !day_text.empty()) {
-            m_finish_day->SetText(day_text);
-            m_finish_day->Show(!day_text.empty());
-            if (m_finish_day->GetParent()) { m_finish_day->GetParent()->Layout(); }
-            Layout();
-        }
-    }
-
 }
 
 void PrintingTaskPanel::update_layers_num(bool show, wxString num)
