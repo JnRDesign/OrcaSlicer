@@ -4,6 +4,7 @@
 
 #include "DevDefs.h"
 #include "DevFilaAmsSetting.h"
+#include "DevFilaAutoRefillMgr.h"
 #include "DevFilaSwitch.h"
 #include "DevUtil.h"
 
@@ -366,6 +367,10 @@ public:
     bool                 IsDetectRemainEnabled() const { return m_ams_system_setting.IsDetectRemainEnabled(); }
     bool                 IsAutoRefillEnabled() const { return m_ams_system_setting.IsAutoRefillEnabled(); }
 
+    /* auto refill groups */
+    DevFilaAutoRefillMgr&       GetAutoRefillMgr() { return m_auto_refill_mgr; }
+    const DevFilaAutoRefillMgr& GetAutoRefillMgr() const { return m_auto_refill_mgr; }
+
     std::weak_ptr<DevAmsSystemFirmwareSwitch> GetAmsFirmwareSwitch() const { return m_ams_firmware_switch;}
 
     // filament change steps
@@ -396,6 +401,7 @@ private:
     std::map<std::string, DevAms*, NumericStrCompare> amsList;// key: ams[id], start with 0
 
     DevAmsSystemSetting m_ams_system_setting{ this };
+    DevFilaAutoRefillMgr m_auto_refill_mgr{ this };
     std::shared_ptr<DevAmsSystemFirmwareSwitch> m_ams_firmware_switch = DevAmsSystemFirmwareSwitch::Create(this);
 };// class DevFilaSystem
 
