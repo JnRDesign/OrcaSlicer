@@ -41,7 +41,7 @@ TEST_CASE("Slow down by height limits nothing when the ending height is not abov
     CHECK_FALSE(height_slowdown_limits(50., 40., 30., 200., 50., 10000., 2000.).has_value());
 }
 
-// A 20 mm cube at 0.5 mm layers (40 layers) where every feature prints at 100 mm/s and 5000 mm/s²,
+// A 20 mm cube at 0.25 mm layers (80 layers; a layer must stay thinner than the 0.42 mm lines) where every feature prints at 100 mm/s and 5000 mm/s²,
 // and slow down by height, when enabled, ramps from 100 mm/s and 5000 mm/s² at 5 mm down to
 // 20 mm/s and 1000 mm/s² at 15 mm.
 static DynamicPrintConfig height_slowdown_config(bool enabled)
@@ -49,8 +49,8 @@ static DynamicPrintConfig height_slowdown_config(bool enabled)
     DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
     config.set_deserialize_strict({
         { "gcode_flavor",                       "marlin2" },
-        { "layer_height",                       0.5 },
-        { "initial_layer_print_height",         0.5 },
+        { "layer_height",                       0.25 },
+        { "initial_layer_print_height",         0.25 },
         { "skirt_loops",                        0 },
         { "brim_type",                          "no_brim" },
         { "slow_down_layers",                   0 },
