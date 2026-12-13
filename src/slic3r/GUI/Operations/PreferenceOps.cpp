@@ -148,6 +148,15 @@ std::vector<Preference> build_table()
     dark_mode.fallback    = "0"; // stored as 1 or 0
     dark_mode.own_row     = true;
 #endif
+#ifdef __linux__
+    // The scheme is applied to the GTK theme before the first window opens, so a change shows at the next start.
+    t.choice(SETTING_COLOR_SCHEME, L("Appearance"),
+             {{OPTION_COLOR_SCHEME_SYSTEM, L("System")}, {OPTION_COLOR_SCHEME_LIGHT, L("Light")}, {OPTION_COLOR_SCHEME_DARK, L("Dark")}},
+             {L("Show OrcaSlicer in light or dark mode, or follow the system's appearance."),
+              L("Choose Light or Dark where the system's dark mode is not detected, as in some Flatpak installs.")})
+        .note = L("(Requires restart)");
+    table.back().restart_needed = true;
+#endif
     t.checkbox("single_instance", L("Allow only one OrcaSlicer instance"),
 #if __APPLE__
                {L("On OSX there is always only one instance of app running by default. However it is allowed to run multiple instances "
