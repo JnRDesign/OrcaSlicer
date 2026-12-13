@@ -131,8 +131,7 @@ enum PrintDialogStatus : unsigned int {
     PrintStatusWarningExtFilamentNotMatch,
     PrintStatusFilamentWarningNozzleHRC,
     PrintStatusFilamentCrossExtruderWarning,
-    // Non-blocking advisories. FilamentWarningRemainNotEnough is declared but not wired (missing
-    // device-model surface); PrintTimeEstimateWarning has no call site or message and is kept only
+    // Non-blocking advisories. PrintTimeEstimateWarning has no call site or message and is kept only
     // to match the reference enum table.
     PrintStatusTPUUnsupportCaliOn,
     PrintStatusTPUUnsuggestCali,

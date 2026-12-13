@@ -86,6 +86,7 @@ public:
     bool            is_slot_placeholder = false;  // Orca: True for empty tray slots from pull-mode agents
     int             hold_count = 0;
     int             remain = 0;         // filament remain: 0 ~ 100
+    int             remain_g = -1;      // accurate remaining weight in grams; -1 means not provided by firmware
 
 public:
     // operators
@@ -107,6 +108,10 @@ public:
     wxColour    get_color()  const { return decode_color(color); };
 
     std::string get_display_filament_type() const;
+
+    // Remaining filament in grams: remain_g when the firmware reports it, else weight * remain%.
+    std::optional<int> get_filament_remain_weight() const;
+    static double      get_fila_remain_tolerance() { return 0.05; } // +-5%
     std::string get_filament_type();
 
     // static
@@ -180,6 +185,12 @@ public:
     {
         Off = 0,
         On = 1,
+    };
+
+    enum class RemainEstimateVersion : int
+    {
+        Legacy   = 0, // coarse estimate
+        Accurate = 1, // precise per-gram estimate
     };
 
     enum class CannotDryReason : int
@@ -267,6 +278,8 @@ public:
 
     bool AmsIsDrying();
 
+    RemainEstimateVersion GetRemainEstimateVersion() const { return m_remain_estimate_version; }
+
 private:
     AmsType       m_ams_type = AmsType::AMS;
     std::string   m_ams_id;
@@ -296,6 +309,8 @@ private:
     std::optional<DryFanStatus> m_dry_fan2_status;
     std::optional<std::vector<CannotDryReason>> m_dry_cannot_reasons;
     std::optional<DrySettings> m_dry_settings;
+
+    RemainEstimateVersion m_remain_estimate_version = RemainEstimateVersion::Legacy;
 };
 
 /**
@@ -353,6 +368,12 @@ public:
     // Map a linear tray index -> {ams_id, slot_id}. Includes the two virtual (external-spool) trays,
     // N3S single-slot units, and the A2L/N9 AMS-Lite-mixed layout (trays 24-27).
     std::map<int, DevAmsSlotId> GetTrayIndexMap();
+
+    // Slots that may run out during a print. used_g holds the grams each mapped slot will use. A short
+    // slot is still fine when its auto-refill partners hold enough together with it. Each returned
+    // entry is the short slot followed by its partners. Empty when the remain detection is off or an
+    // AMS involved cannot estimate the remain accurately, since a coarse estimate would warn wrongly.
+    std::vector<std::vector<DevAmsSlotId>> FindShortFilamentSlots(const std::map<DevAmsSlotId, double>& used_g) const;
 
     // extruder
     int  GetExtruderIdByAmsId(const std::string& ams_id) const;

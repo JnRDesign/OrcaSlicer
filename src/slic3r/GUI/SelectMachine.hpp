@@ -573,6 +573,9 @@ public:
     // Warn (without blocking) when a mapped filament would be printed from both extruders on a
     // dual-extruder printer, so per-nozzle manual K-value can't follow it across the whole print.
     bool CheckWarningFilamentCrossExtruder(MachineObject* obj_);
+    // Warn (without blocking) when a mapped AMS slot may run out during the print. A slot's auto-refill
+    // partners count toward what is available. Returns true when there is nothing to warn about.
+    bool CheckWarningFilamentRemain(MachineObject* obj_);
     // Recommends switching nozzle clumping detection to Auto when the file has stringing-prone
     // filament and the printer isn't in Auto.
     bool CheckWarningSmartNozzleBlobAuto(MachineObject* obj_);
