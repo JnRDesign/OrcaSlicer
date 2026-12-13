@@ -4060,6 +4060,12 @@ void Sidebar::on_multi_nozzle_settings_changed()
     }
     update_dynamic_filament_list();
     update_filament_nozzle_size_labels();
+    // The process settings disable the options this mode sets per nozzle diameter, listing each size in use.
+    if (Tab *print_tab = wxGetApp().get_tab(Preset::TYPE_PRINT))
+        print_tab->toggle_options();
+    for (bool part : { false, true })
+        if (auto *model_tab = dynamic_cast<TabPrintModel *>(wxGetApp().get_model_tab(part)); model_tab && model_tab->has_model_config())
+            model_tab->toggle_options();
     // The mode and the sizes live in the project config: re-apply it to the background slicing.
     p->plater->update(false, true);
     wxGetApp().plater()->update_project_dirty_from_presets();

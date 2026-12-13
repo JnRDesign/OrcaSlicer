@@ -37,6 +37,7 @@
 #include <wx/imaglist.h>
 
 #include <map>
+#include <set>
 #include <optional>
 #include <vector>
 #include <memory>
@@ -732,8 +733,14 @@ public:
 	int			extruder_variant_index(int extruder_id, NozzleVolumeType nozzle_type);
 
 private:
+	// Multi nozzle diameter: disables the options the mode sets per nozzle diameter while it is on.
+	void		update_multi_nozzle_auto_options();
+
 	ogStaticText*	m_recommended_thin_wall_thickness_description_line = nullptr;
 	ogStaticText*	m_top_bottom_shell_thickness_explanation = nullptr;
+	// The reason each option was disabled with while marked, and every option ever marked.
+	std::map<std::string, wxString>	m_multi_nozzle_auto_reasons;
+	std::set<std::string>			m_multi_nozzle_auto_touched;
 };
 
 class TabPrintModel : public TabPrint
