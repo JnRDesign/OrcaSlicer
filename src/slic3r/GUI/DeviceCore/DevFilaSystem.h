@@ -4,6 +4,7 @@
 
 #include "DevDefs.h"
 #include "DevFilaAmsSetting.h"
+#include "DevFilaAutoRefillMgr.h"
 #include "DevFilaSwitch.h"
 #include "DevUtil.h"
 
@@ -85,6 +86,7 @@ public:
     bool            is_slot_placeholder = false;  // Orca: True for empty tray slots from pull-mode agents
     int             hold_count = 0;
     int             remain = 0;         // filament remain: 0 ~ 100
+    int             remain_g = -1;      // accurate remaining weight in grams; -1 means not provided by firmware
 
 public:
     // operators
@@ -106,6 +108,10 @@ public:
     wxColour    get_color()  const { return decode_color(color); };
 
     std::string get_display_filament_type() const;
+
+    // Remaining filament in grams: remain_g when the firmware reports it, else weight * remain%.
+    std::optional<int> get_filament_remain_weight() const;
+    static double      get_fila_remain_tolerance() { return 0.05; } // +-5%
     std::string get_filament_type();
 
     // static
@@ -181,6 +187,12 @@ public:
     {
         Off = 0,
         On = 1,
+    };
+
+    enum class RemainEstimateVersion : int
+    {
+        Legacy   = 0, // coarse estimate
+        Accurate = 1, // precise per-gram estimate
     };
 
     enum class CannotDryReason : int
@@ -300,6 +312,7 @@ public:
     const std::map<int, DevAmsZone>& GetZones() const { return m_zones; }
     const DevAmsZone* FindZoneBySlot(int slot_id) const;
     const DevAmsZone* FindEnvZone() const; // the first non-drying zone (the ambient sensor)
+    RemainEstimateVersion GetRemainEstimateVersion() const { return m_remain_estimate_version; }
 
 private:
     AmsType       m_ams_type = AmsType::AMS;
@@ -332,6 +345,7 @@ private:
     std::optional<DrySettings> m_dry_settings;
 
     std::map<int, DevAmsZone> m_zones; // H3C_DATA_LAYER
+    RemainEstimateVersion m_remain_estimate_version = RemainEstimateVersion::Legacy;
 };
 
 /**
@@ -392,6 +406,12 @@ public:
     // reverse of GetTrayIndexMap (as Bambu Studio): rack AMS slots give 28+slot / 37+slot; -1 when not found
     int GetTrayIdByAmsSlotId(int ams_id, int slot_id);
 
+    // Slots that may run out during a print. used_g holds the grams each mapped slot will use. A short
+    // slot is still fine when its auto-refill partners hold enough together with it. Each returned
+    // entry is the short slot followed by its partners. Empty when the remain detection is off or an
+    // AMS involved cannot estimate the remain accurately, since a coarse estimate would warn wrongly.
+    std::vector<std::vector<DevAmsSlotId>> FindShortFilamentSlots(const std::map<DevAmsSlotId, double>& used_g) const;
+
     // extruder
     int  GetExtruderIdByAmsId(const std::string& ams_id) const;
 
@@ -404,6 +424,10 @@ public:
     bool                 IsDetectOnPowerupEnabled() const { return m_ams_system_setting.IsDetectOnPowerupEnabled(); }
     bool                 IsDetectRemainEnabled() const { return m_ams_system_setting.IsDetectRemainEnabled(); }
     bool                 IsAutoRefillEnabled() const { return m_ams_system_setting.IsAutoRefillEnabled(); }
+
+    /* auto refill groups */
+    DevFilaAutoRefillMgr&       GetAutoRefillMgr() { return m_auto_refill_mgr; }
+    const DevFilaAutoRefillMgr& GetAutoRefillMgr() const { return m_auto_refill_mgr; }
 
     std::weak_ptr<DevAmsSystemFirmwareSwitch> GetAmsFirmwareSwitch() const { return m_ams_firmware_switch;}
 
@@ -436,6 +460,7 @@ private:
     std::map<std::string, DevAms*, NumericStrCompare> amsList;// key: ams[id], start with 0
 
     DevAmsSystemSetting m_ams_system_setting{ this };
+    DevFilaAutoRefillMgr m_auto_refill_mgr{ this };
     std::shared_ptr<DevAmsSystemFirmwareSwitch> m_ams_firmware_switch = DevAmsSystemFirmwareSwitch::Create(this);
 };// class DevFilaSystem
 

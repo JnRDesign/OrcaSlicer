@@ -23,6 +23,8 @@ list(APPEND SLIC3R_GUI_SOURCES
     GUI/DeviceCore/DevFilaAmsSetting.h
     GUI/DeviceCore/DevFilaAmsSetting.cpp
     GUI/DeviceCore/DevFilaAmsSettingCtrl.cpp
+    GUI/DeviceCore/DevFilaAutoRefillMgr.h
+    GUI/DeviceCore/DevFilaAutoRefillMgr.cpp
     GUI/DeviceCore/DevFilaBlackList.h
     GUI/DeviceCore/DevFilaBlackList.cpp
     GUI/DeviceCore/DevFilaSystem.h

@@ -5676,11 +5676,16 @@ void MachineObject::parse_new_info(json print)
         is_support_remote_dry = (get_flag_bits_no_border(fun2, 5) == 1);
         is_support_check_track_switch_match_slice_printer = get_flag_bits_no_border(fun2, 19) == 1;
         is_support_filament_manual_multi_color = (get_flag_bits_no_border(fun2, 23) == 1);
+        // Bit 25: auto-refill groups come in RefillInfo instead of the extruders' filam_bak (H3C).
+        m_fila_system->GetAutoRefillMgr().SetVersion(get_flag_bits_no_border(fun2, 25) == 1 ?
+                                                         DevFilaAutoRefillMgr::RefillVersion::RefillInfo :
+                                                         DevFilaAutoRefillMgr::RefillVersion::FilaBackup);
 
         if (DevPrinterConfigUtil::support_print_check_firmware_for_tpu_left(printer_type)) {
             m_firmware_support_print_tpu_left = get_flag_bits_no_border(fun2, 7) == 1;
         }
     }
+    m_fila_system->GetAutoRefillMgr().ParseRefillInfo(print);
 
     /* Per-filament-index AMS slot mapping reported by the printer (task-level state) */
     if (print.contains("mapping") && print["mapping"].is_array()) {

@@ -1994,6 +1994,96 @@ bool SelectMachineDialog::check_sdcard_for_timelpase(MachineObject* obj)
     return false;
 }
 
+bool SelectMachineDialog::CheckWarningFilamentRemain(MachineObject* obj_)
+{
+    // Grams each mapped slot will use, and the filaments mapped to it.
+    std::map<DevAmsSlotId, double>           used_g;
+    std::map<DevAmsSlotId, std::vector<int>> fila_ids_in_slot;
+    GCodeProcessorResult* gcode_result = m_plater ? m_plater->background_process().get_current_gcode_result() : nullptr;
+    const auto* densities = wxGetApp().preset_bundle->full_config().option<ConfigOptionFloats>("filament_density");
+    if (obj_ && m_print_type == PrintFromType::FROM_NORMAL && gcode_result && densities) {
+        const auto& volumes = gcode_result->print_statistics.total_volumes_per_extruder;
+        for (const FilamentInfo& fila : m_ams_mapping_result) {
+            const auto volume_it = fila.id >= 0 ? volumes.find(size_t(fila.id)) : volumes.end();
+            if (volume_it == volumes.end() || size_t(fila.id) >= densities->values.size())
+                continue;
+            try {
+                const DevAmsSlotId slot{std::stoi(fila.ams_id), std::stoi(fila.slot_id)};
+                used_g[slot] += densities->values[fila.id] * volume_it->second / 1000.; // mm^3 -> cm^3
+                fila_ids_in_slot[slot].push_back(fila.id);
+            } catch (...) {
+                continue; // not mapped to a slot
+            }
+        }
+    }
+
+    const std::vector<std::vector<DevAmsSlotId>> short_slots =
+        used_g.empty() ? std::vector<std::vector<DevAmsSlotId>>() : obj_->GetFilaSystem()->FindShortFilamentSlots(used_g);
+
+    std::set<int> filaments_not_enough;
+    for (const auto& group : short_slots)
+        filaments_not_enough.insert(fila_ids_in_slot[group.front()].begin(), fila_ids_in_slot[group.front()].end());
+
+    for (const auto& [id, material] : m_materialList) {
+        MaterialItem* item = material->item;
+        if (filaments_not_enough.count(material->id) != 0) {
+            item->on_warning();
+        } else if (item->is_warning()) {
+            const bool selected = item->is_selected();
+            item->on_normal();
+            if (selected)
+                item->on_selected();
+        }
+    }
+
+    if (short_slots.empty())
+        return true;
+
+    // A short slot without auto-refill partners is named alone ("A2"), a group as "A2+A4".
+    const auto tray_index_map = obj_->GetFilaSystem()->GetTrayIndexMap();
+    wxArrayString slot_names, group_names;
+    for (const auto& group : short_slots) {
+        std::vector<int> tray_ids;
+        for (const DevAmsSlotId& slot : group) {
+            const auto it = std::find_if(tray_index_map.begin(), tray_index_map.end(), [&slot](const auto& item) { return item.second == slot; });
+            if (it != tray_index_map.end())
+                tray_ids.push_back(it->first);
+        }
+        if (tray_ids.empty())
+            continue;
+        std::sort(tray_ids.begin(), tray_ids.end());
+
+        wxString name;
+        for (int tray_id : tray_ids)
+            name += (name.empty() ? "" : "+") + wxGetApp().transition_tridid(tray_id);
+        wxArrayString& names = tray_ids.size() == 1 ? slot_names : group_names;
+        if (names.Index(name) == wxNOT_FOUND)
+            names.Add(name);
+    }
+
+    auto join = [](const wxArrayString& names) {
+        wxString joined;
+        for (const wxString& name : names)
+            joined += (joined.empty() ? "" : ", ") + name;
+        return joined;
+    };
+
+    wxString warning_msg;
+    if (!slot_names.empty())
+        warning_msg = wxString::Format(_L("The filament in %s may be insufficient for this print. Please refill or replace it."), join(slot_names));
+    if (!group_names.empty()) {
+        if (!warning_msg.empty())
+            warning_msg += "\n";
+        // TRN %s is one or more auto-refill groups of AMS slots, e.g. "A2+A4" or "A2+A4, B1+B3".
+        warning_msg += group_names.size() == 1 ?
+            wxString::Format(_L("The filament in auto refill group %s may be insufficient for this print. Please refill or replace it."), join(group_names)) :
+            wxString::Format(_L("The filament in auto refill groups %s may be insufficient for this print. Please refill or replace it."), join(group_names));
+    }
+
+    show_status(PrintDialogStatus::PrintStatusFilamentWarningRemainNotEnough, {warning_msg});
+    return false;
+}
+
 bool SelectMachineDialog::CheckWarningFilamentCrossExtruder(MachineObject* obj_)
 {
     if (!obj_ || m_print_type != PrintFromType::FROM_NORMAL) return true;
@@ -2479,6 +2569,9 @@ void SelectMachineDialog::show_status(PrintDialogStatus status, std::vector<wxSt
         Enable_Refresh_Button(true);
         Enable_Send_Button(true);
     } else if (status == PrintStatusMixAmsAndVtSlotWarning) {
+        Enable_Refresh_Button(true);
+        Enable_Send_Button(true);
+    } else if (status == PrintStatusFilamentWarningRemainNotEnough) { // advisory, Send stays enabled
         Enable_Refresh_Button(true);
         Enable_Send_Button(true);
     } else if (status == PrintStatusTPUUnsupportAutoCali) {
@@ -4232,7 +4325,7 @@ void SelectMachineDialog::on_timer(wxTimerEvent &event)
     if (!obj_->GetFilaSystem()->HasAms()
         || obj_->ams_exist_bits == 0
         || !obj_->is_support_filament_backup
-        || !obj_->GetExtderSystem()->HasFilamentBackup()
+        || !obj_->GetFilaSystem()->GetAutoRefillMgr().HasRelation()
         || !obj_->GetFilaSystem()->IsAutoRefillEnabled()
         || !_HasAms(m_ams_mapping_result)) {
         if (m_ams_backup_tip->IsShown()) {
@@ -5210,6 +5303,8 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
           //  return;
         }
     }
+    CheckWarningFilamentRemain(obj_);
+
     if (!CheckWarningFilamentCrossExtruder(obj_)) {
         wxString warning_msg = _L("Some filaments may switch between extruders during printing. Manual K-value calibration cannot be applied throughout the entire print, which "
                                   "may affect print quality. Enabling Flow Dynamics Calibration is recommended.");

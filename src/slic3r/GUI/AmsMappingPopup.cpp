@@ -2269,76 +2269,48 @@ void  AmsReplaceMaterialDialog::update_to_nozzle(int nozzle_id)
     //update group
     int group_index = 0;
     m_groups_sizer->Clear(true);
-    if (m_obj->is_support_filament_backup && m_obj->GetFilaSystem()->IsAutoRefillEnabled())
+    const auto& auto_refill = m_obj->GetFilaSystem()->GetAutoRefillMgr();
+    if (auto_refill.IsSupported() && auto_refill.IsEnabled())
     {
-        // traverse the amd list
-        std::unordered_map<int, DevAmsTray*> id2tray;// tray id to tray
-        try
+        // Covers both the legacy filam_bak groups and the RefillInfo groups of newer printers (H3C).
+        auto tray_index_map = m_obj->GetFilaSystem()->GetTrayIndexMap();
+        for (const auto& group : auto_refill.GetGroups(nozzle_id))
         {
-            for (const auto& ams_info : m_obj->GetFilaSystem()->GetAmsList())
+            std::map<std::string, wxColour> group_info;
+            std::string    group_material;
+            bool   is_in_tray = false;
+
+            for (const DevAmsSlotId& slot : group.slots)
             {
-                for (auto& tray : ams_info.second->GetTrays()) {
-                    try {
-                        int ams_id  = std::stoi(ams_info.first);
-                        int slot_id = std::stoi(tray.first);
-
-                        // Orca: DevFilaSystem has no GetTrayIdByAmsSlotId wrapper; look the tray id up
-                        // in the (tray_id -> {ams_id, slot_id}) index map directly.
-                        int  tray_id       = -1;
-                        auto tray_index_map = m_obj->GetFilaSystem()->GetTrayIndexMap();
-                        auto tray_it        = std::find_if(tray_index_map.begin(), tray_index_map.end(),
-                            [ams_id, slot_id](const auto& item) { return ams_id == item.second.first && slot_id == item.second.second; });
-                        if (tray_it != tray_index_map.end()) { tray_id = tray_it->first; }
-                        if (tray_id != -1) {
-                            id2tray[tray_id] = tray.second;
-                        }
-                    } catch(...) {
-                        BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << " invalid ams_id:" << ams_info.first << ", slot_id:" << tray.first;
-                    }
-                }
-            }
-        }
-        catch (...) {}
-
-        const auto& extder = m_obj->GetExtderSystem()->GetExtderById(nozzle_id);
-        if (extder)
-        {
-            for (int filam : extder->GetFilamBackup())
-            {
-                std::map<std::string, wxColour> group_info;
-                std::string    group_material;
-                bool   is_in_tray = false;
-
-                //get color & material
-                const auto& trayid_group = DevExtder::GetBackupStatus(filam);
-                for (const auto& elem : trayid_group)
-                {
-                    if (elem.second)
-                    {
-                        DevAmsTray* cur_tray = id2tray[elem.first];
-                        if (!cur_tray)
-                            continue;
-                        auto tray_name = wxGetApp().transition_tridid(elem.first).ToStdString();
-                        auto it = std::find(m_tray_used.begin(), m_tray_used.end(), tray_name);
-                        if (it != m_tray_used.end())
-                        {
-                            is_in_tray = true;
-                        }
-                        group_info[tray_name] = DevAmsTray::decode_color(cur_tray->color);
-                        group_material = cur_tray->get_display_filament_type();
-                    }
-                }
-
-                if (group_info.size() < 2) /* do not show refill if there is one tray*/
-                {
+                const DevAmsTray* cur_tray = m_obj->GetFilaSystem()->GetAmsTray(std::to_string(slot.first), std::to_string(slot.second));
+                if (!cur_tray)
                     continue;
-                }
 
-                if (is_in_tray || m_tray_used.size() <= 0)
+                // Orca: DevFilaSystem has no GetTrayIdByAmsSlotId wrapper; look the tray id up
+                // in the (tray_id -> {ams_id, slot_id}) index map directly.
+                auto tray_it = std::find_if(tray_index_map.begin(), tray_index_map.end(),
+                    [&slot](const auto& item) { return item.second == slot; });
+                if (tray_it == tray_index_map.end())
+                    continue;
+
+                auto tray_name = wxGetApp().transition_tridid(tray_it->first).ToStdString();
+                if (std::find(m_tray_used.begin(), m_tray_used.end(), tray_name) != m_tray_used.end())
                 {
-                    m_groups_sizer->Add(create_backup_group(wxString::Format("%s%d", _L("Group"), group_index + 1), group_info, group_material), 0, wxALL, FromDIP(10));
-                    group_index++;
+                    is_in_tray = true;
                 }
+                group_info[tray_name] = DevAmsTray::decode_color(cur_tray->color);
+                group_material = cur_tray->get_display_filament_type();
+            }
+
+            if (group_info.size() < 2) /* do not show refill if there is one tray*/
+            {
+                continue;
+            }
+
+            if (is_in_tray || m_tray_used.size() <= 0)
+            {
+                m_groups_sizer->Add(create_backup_group(wxString::Format("%s%d", _L("Group"), group_index + 1), group_info, group_material), 0, wxALL, FromDIP(10));
+                group_index++;
             }
         }
     }
@@ -2372,11 +2344,11 @@ void  AmsReplaceMaterialDialog::update_to_nozzle(int nozzle_id)
     }
     else
     {
-        if (!m_obj->is_support_filament_backup)
+        if (!auto_refill.IsSupported())
         {
             label_txt->SetLabel(_L("The printer does not currently support auto refill."));
         }
-        else if (!m_obj->GetFilaSystem()->IsAutoRefillEnabled())
+        else if (!auto_refill.IsEnabled())
         {
             label_txt->SetLabelText(_L("AMS filament backup is not enabled; please enable it in the AMS settings.")); // Orca: kept semicolon (existing translation)
         }

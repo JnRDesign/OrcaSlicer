@@ -85,8 +85,28 @@ void DevAmsTray::reset()
     is_bbl              = false;
     hold_count          = 0;
     remain              = 0;
+    remain_g            = -1;
 }
 
+
+std::optional<int> DevAmsTray::get_filament_remain_weight() const
+{
+    if (remain_g >= 0) {
+        return remain_g > 0 ? std::optional<int>(remain_g) : std::nullopt;
+    }
+
+    if (weight.empty() || remain <= 0) {
+        return std::nullopt;
+    }
+
+    try {
+        const int weight_g = std::stoi(weight) * remain / 100;
+        return weight_g > 0 ? std::optional<int>(weight_g) : std::nullopt;
+    } catch (...) {
+        BOOST_LOG_TRIVIAL(error) << "invalid filament weight " << weight;
+        return std::nullopt;
+    }
+}
 
 bool DevAmsTray::is_tray_info_ready() const
 {
@@ -436,6 +456,106 @@ int DevFilaSystem::GetTrayIdByAmsSlotId(int ams_id, int slot_id)
         return -1;
 }
 
+std::vector<std::vector<DevAmsSlotId>> DevFilaSystem::FindShortFilamentSlots(const std::map<DevAmsSlotId, double>& used_g) const
+{
+    std::vector<std::vector<DevAmsSlotId>> short_slots;
+    if (!IsDetectRemainEnabled()) {
+        return short_slots;
+    }
+
+    const bool use_refill = m_auto_refill_mgr.IsEnabled() && m_auto_refill_mgr.HasRelation();
+    auto partners_of = [this, use_refill](const DevAmsSlotId& slot) {
+        return use_refill ? m_auto_refill_mgr.GetPartnerSlots(slot) : std::vector<DevAmsSlotId>();
+    };
+
+    // Every AMS holding a mapped slot or one of its partners must estimate the remain accurately.
+    auto is_accurate = [this](const DevAmsSlotId& slot) {
+        const DevAms* ams = GetAmsById(std::to_string(slot.first));
+        return ams && ams->GetRemainEstimateVersion() == DevAms::RemainEstimateVersion::Accurate;
+    };
+    bool has_ams_slot = false;
+    for (const auto& [slot, used] : used_g) {
+        if (!GetAmsById(std::to_string(slot.first))) {
+            continue; // external spool
+        }
+        has_ams_slot = true;
+        if (!is_accurate(slot)) {
+            return short_slots;
+        }
+        for (const DevAmsSlotId& partner : partners_of(slot)) {
+            if (GetAmsById(std::to_string(partner.first)) && !is_accurate(partner)) {
+                return short_slots;
+            }
+        }
+    }
+    if (!has_ams_slot) {
+        return short_slots;
+    }
+
+    std::map<DevAmsSlotId, double> remain_g;
+    for (const auto& [ams_id, ams] : amsList) {
+        if (!ams) {
+            continue;
+        }
+        for (const auto& [slot_id, tray] : ams->GetTrays()) {
+            if (!tray) {
+                continue;
+            }
+            try {
+                if (const auto weight = tray->get_filament_remain_weight()) {
+                    remain_g[DevAmsSlotId{std::stoi(ams_id), std::stoi(slot_id)}] = *weight;
+                }
+            } catch (...) {
+                BOOST_LOG_TRIVIAL(warning) << __FUNCTION__ << " invalid ams id: " << ams_id << " or slot id: " << slot_id;
+            }
+        }
+    }
+
+    // Take each slot's use from the slot itself first, then from its partners in group order, so a
+    // partner shared by two slots is not counted twice.
+    const double tolerance = DevAmsTray::get_fila_remain_tolerance();
+    for (const auto& [slot, used] : used_g) {
+        const auto remain_it = remain_g.find(slot);
+        if (remain_it == remain_g.end()) {
+            continue; // no remain data for this slot
+        }
+
+        const std::vector<DevAmsSlotId> partners = partners_of(slot);
+        double available = remain_it->second;
+        for (const DevAmsSlotId& partner : partners) {
+            const auto it = remain_g.find(partner);
+            if (it != remain_g.end()) {
+                available += it->second;
+            }
+        }
+
+        if (available < used * (1 - tolerance)) {
+            std::vector<DevAmsSlotId> group{slot};
+            group.insert(group.end(), partners.begin(), partners.end());
+            short_slots.emplace_back(std::move(group));
+            BOOST_LOG_TRIVIAL(warning) << "The filament may not be enough in ams " << slot.first << " slot " << slot.second
+                                       << ", used: " << used << ", available: " << available;
+            continue;
+        }
+
+        double to_deduct = used * (1 + tolerance);
+        auto deduct_from = [&to_deduct](double& remain) {
+            const double deduct = std::min(remain, to_deduct);
+            remain -= deduct;
+            to_deduct -= deduct;
+        };
+        deduct_from(remain_it->second);
+        for (const DevAmsSlotId& partner : partners) {
+            const auto it = remain_g.find(partner);
+            if (to_deduct > 0 && it != remain_g.end()) {
+                deduct_from(it->second);
+            }
+        }
+    }
+
+    return short_slots;
+}
+
 bool DevFilaSystem::IsAmsSettingUp() const
 {
     int setting_up_stat = DevUtil::get_flag_bits(m_ams_cali_stat, 0, 8);
@@ -620,6 +740,11 @@ void DevFilaSystemParser::ParseV1_0(const json& jj, MachineObject* obj, DevFilaS
 
                     /*set ams type flag*/
                     curr_ams->SetAmsType(type_id);
+                    curr_ams->m_remain_estimate_version = DevAms::RemainEstimateVersion::Legacy;
+                    if (it->contains("info") && (*it)["info"].is_string()) {
+                        curr_ams->m_remain_estimate_version = static_cast<DevAms::RemainEstimateVersion>(
+                            DevUtil::get_flag_bits((*it)["info"].get<std::string>(), 30, 2));
+                    }
 
                     DevJsonValParser::ParseVal(*it, "display_name", curr_ams->m_display_name, std::string());
 
@@ -910,6 +1035,7 @@ void DevFilaSystemParser::ParseV1_0(const json& jj, MachineObject* obj, DevFilaS
                                 }
                             }
 
+                            DevJsonValParser::ParseVal(*tray_it, "remain_g", curr_tray->remain_g, -1);
                             if (tray_it->contains("remain"))
                             {
                                 curr_tray->remain = (*tray_it)["remain"].get<int>();
