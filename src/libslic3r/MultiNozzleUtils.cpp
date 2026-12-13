@@ -89,6 +89,22 @@ std::vector<NozzleInfo> build_nozzle_list_from_extruder_nozzles(const PrintConfi
     return ret;
 }
 
+std::optional<LayeredNozzleGroupResult> create_group_from_rack_slots(const std::vector<NozzleInfo>&   rack,
+                                                                     const std::vector<int>&          filament_slot_map,
+                                                                     const std::vector<unsigned int>& used_filaments)
+{
+    if (rack.empty())
+        return std::nullopt;
+    for (unsigned int filament_id : used_filaments) {
+        if (filament_id >= filament_slot_map.size())
+            return std::nullopt;
+        const int slot = filament_slot_map[filament_id];
+        if (slot < 0 || size_t(slot) >= rack.size() || !rack[size_t(slot)].installed)
+            return std::nullopt;
+    }
+    return LayeredNozzleGroupResult::create(filament_slot_map, rack, used_filaments);
+}
+
 std::vector<double> missing_rack_nozzle_diameters(const PrintConfig &print_config, const std::vector<unsigned int> &filament_ids)
 {
     std::vector<double> missing;

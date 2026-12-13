@@ -293,6 +293,13 @@ std::vector<NozzleInfo> build_nozzle_list(std::vector<NozzleGroupInfo> info);
 // consistent (slot ids present, or a diameter for each of at least two nozzles), so printers without
 // per-slot data keep the per-type grouping. Ported from BambuStudio.
 std::vector<NozzleInfo> build_nozzle_list_from_extruder_nozzles(const PrintConfig &print_config);
+// A manual filament -> nozzle map on a per-slot rack: filament_slot_map holds physical slots of `rack`
+// (as built by build_nozzle_list_from_extruder_nozzles), so each filament keeps its hotend and that
+// hotend's own diameter and flow type. std::nullopt when a used filament points outside the rack or
+// at an empty slot. As in Bambu Studio.
+std::optional<LayeredNozzleGroupResult> create_group_from_rack_slots(const std::vector<NozzleInfo>&   rack,
+                                                                     const std::vector<int>&          filament_slot_map,
+                                                                     const std::vector<unsigned int>& used_filaments);
 // The nozzle sizes the given filaments (0-based) were set to that no installed hotend of the per-slot
 // rack has, smallest first. Empty when the config holds no per-slot rack.
 std::vector<double> missing_rack_nozzle_diameters(const PrintConfig &print_config, const std::vector<unsigned int> &filament_ids);
