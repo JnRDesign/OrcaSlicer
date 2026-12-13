@@ -796,6 +796,7 @@ void AMSControl::CreateAmsSingleNozzle(const std::string &series_name, const std
         single_info.clear();
     }
 
+    // Add the external spools only if the printer provides them.
     std::string preferred_ext_id;
     if (m_ext_info.size() > 1) {
         // Extra external spool holders (e.g. H3C virtual slots 247..255): list every external slot,
@@ -820,7 +821,6 @@ void AMSControl::CreateAmsSingleNozzle(const std::string &series_name, const std
         }
     }
     else if (!m_ext_info.empty()) {
-        // Add an external spool only if the printer provides one.
         single_info.push_back(m_ext_info[0]);
         m_item_ids[MAIN_EXTRUDER_ID].push_back(single_info[0].ams_id);
         AddAms(single_info, series_name, printer_type, AMSPanelPos::RIGHT_PANEL);

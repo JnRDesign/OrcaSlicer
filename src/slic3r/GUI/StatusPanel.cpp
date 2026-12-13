@@ -121,8 +121,6 @@
 #include "Monitor.hpp"
 #include "slic3r/Utils/NetworkAgent.hpp"
 #include <wx/dcgraph.h>
-#include <cmath>  // H3C_P4
-#include <ctime>  // H3C_P4
 
 
 namespace Slic3r { namespace GUI {
@@ -895,9 +893,6 @@ void PrintingTaskPanel::create_panel(wxWindow* parent)
     bSizer_finish_time->Add(m_printing_stage_panel, 0, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 0);
     bSizer_finish_time->Add(0, 0, 1, wxEXPAND, 0);
     bSizer_finish_time->Add(m_staticText_progress_end, 0, wxLEFT | wxEXPAND, 0);
-    m_finish_day = new H3CDayBox(penel_finish_time); // H3C_P4
-    m_finish_day->Hide();
-    bSizer_finish_time->Add(m_finish_day, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
     // penel_finish_time->SetMaxSize(wxSize(FromDIP(600), -1));
     penel_finish_time->SetSizer(bSizer_finish_time);
     penel_finish_time->Layout();
@@ -1274,21 +1269,6 @@ void PrintingTaskPanel::update_left_time(wxString time)
 // ---------------------------------------------------------------------------
 // H3C_P4: helpers and badges ported from Bambu Studio's StatusPanel
 // ---------------------------------------------------------------------------
-// Studio get_bbl_finish_time(): how many calendar days after today the print ends
-static int s_h3c_finish_day_offset(int left_secs)
-{
-    if (left_secs < 1) return 0;
-    const std::time_t now = std::time(nullptr);
-    const std::time_t end = now + left_secs;
-    std::tm a{}, b{};
-    if (std::tm* p = std::localtime(&now)) { a = *p; } else { return 0; }
-    if (std::tm* p = std::localtime(&end)) { b = *p; } else { return 0; }
-    a.tm_hour = b.tm_hour = 12;
-    a.tm_min = b.tm_min = a.tm_sec = b.tm_sec = 0;
-    a.tm_isdst = b.tm_isdst = -1;
-    return (int) std::lround(std::difftime(std::mktime(&b), std::mktime(&a)) / 86400.0);
-}
-
 static wxString s_h3c_flow_long_name(NozzleFlowType flow_type)
 {
     switch (flow_type) {
@@ -1325,48 +1305,6 @@ static void s_h3c_task_display(MachineObject* obj, wxString& title, wxString& su
     } else if (!model_task->title.empty()) {
         title = GUI::from_u8(model_task->title);
     }
-}
-
-H3CDayBox::H3CDayBox(wxWindow* parent) : wxPanel(parent)
-{
-    SetBackgroundStyle(wxBG_STYLE_PAINT);
-    SetFont(::Label::Body_12);
-    Bind(wxEVT_PAINT, &H3CDayBox::OnPaint, this);
-}
-
-void H3CDayBox::SetText(const wxString& text)
-{
-    if (m_text != text) {
-        m_text = text;
-        Rescale();
-    }
-}
-
-void H3CDayBox::Rescale()
-{
-    wxSize sz = GetTextExtent(m_text.empty() ? wxString("+0") : m_text);
-    sz.x += FromDIP(8);
-    sz.y += FromDIP(4);
-    SetMinSize(sz);
-    SetMaxSize(sz);
-    SetSize(sz);
-    Refresh();
-}
-
-void H3CDayBox::OnPaint(wxPaintEvent& WXUNUSED(evt))
-{
-    wxPaintDC pdc(this);
-    wxGCDC    dc(pdc);
-    const wxSize size = GetClientSize();
-    dc.SetBackground(wxBrush(GetParent() ? GetParent()->GetBackgroundColour() : *wxWHITE));
-    dc.Clear();
-    dc.SetPen(*wxTRANSPARENT_PEN);
-    dc.SetBrush(wxBrush(wxColour("#009688")));
-    dc.DrawRoundedRectangle(wxRect(wxPoint(0, 0), size), FromDIP(4));
-    dc.SetFont(GetFont());
-    dc.SetTextForeground(*wxWHITE);
-    const wxSize ts = dc.GetTextExtent(m_text);
-    dc.DrawText(m_text, (size.x - ts.x) / 2, (size.y - ts.y) / 2);
 }
 
 H3CNozzleBadge::H3CNozzleBadge(wxWindow* parent) : wxPanel(parent)
