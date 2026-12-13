@@ -43,6 +43,7 @@
 #include "libslic3r/BoundingBox.hpp"
 #include "libslic3r/PrintBase.hpp"
 #include "libslic3r/Preset.hpp"
+#include "libslic3r/PublishSettings.hpp"
 #include <fstream>
 #include "libslic3r/calib.hpp"
 #include "libslic3r/ParameterUtils.hpp"
@@ -6039,6 +6040,9 @@ void Sidebar::on_filament_count_change(size_t num_filaments)
         // any layout pass has sized the scroll areas; refresh them here as well.
         // Adding a mixed slot also lands here, since only the virtual count changed, so the
         // per-feature filament lists - which do list mixed slots - have to be refreshed too.
+        // A printer switch can keep the count but swap the presets behind it.
+        for (PlaterPresetComboBox *choice : choices)
+            choice->update();
         recalc_filament_scroll_sizes();
         update_mixed_filament_list();
         update_dynamic_filament_list();
@@ -15335,6 +15339,15 @@ PlateBBoxData Plater::priv::generate_first_layer_bbox()
         }
     }
 
+    if (q->using_exported_file()) {
+        // A loaded G-code 3MF has no new placeholder calculation.
+        bboxdata.first_layer_print_min = curr_plate->cali_bboxes_data.first_layer_print_min;
+        bboxdata.first_layer_print_max = curr_plate->cali_bboxes_data.first_layer_print_max;
+    } else if (const auto& bbox = curr_plate->get_slice_result()->first_layer_print_bbox; bbox) {
+        bboxdata.first_layer_print_min = {bbox->min.x(), bbox->min.y()};
+        bboxdata.first_layer_print_max = {bbox->max.x(), bbox->max.y()};
+    }
+
     bboxdata.bbox_all = { bbox_all.min.x(),bbox_all.min.y(),bbox_all.max.x(),bbox_all.max.y() };
     return bboxdata;
 }
@@ -18338,6 +18351,7 @@ void adjust_settings_for_flowrate_calib(ModelObjectPtrs& objects, bool linear, i
         // afterwards deliberately overrides the special order.
         _obj->config.set_key_value("calib_flowrate_topinfill_special_order", new ConfigOptionBool(true));
         _obj->config.set_key_value("top_surface_fill_order", new ConfigOptionEnum<SurfaceFillOrder>(SurfaceFillOrder::Default));
+        _obj->config.set_key_value("top_surface_global_fill", new ConfigOptionBool(false));
 
         // extract flowrate from name, filename format: flowrate_xxx
         std::string obj_name = _obj->name;
@@ -20971,13 +20985,11 @@ bool Plater::export_3mf_copy(const boost::filesystem::path& output_path)
 // Export the current project as a "published" 3MF: a pure export that never touches the
 // project's file name, dirty state, backup path or title, and attaches the published metadata
 // to the model only for the duration of the export (a later Save Project is a normal 3MF).
-int Plater::export_published_3mf(const std::vector<std::string>& published_keys,
-                                 const std::vector<Slic3r::PublishedMaterialEntry>& material_keys)
+int Plater::export_published_3mf_to(const std::string &path, const Slic3r::PublishedSelection &selection,
+                                    std::string *error, std::vector<std::string> *notices)
 {
-    wxString path = p->get_export_file(FT_3MF, _L("Publish 3MF file as:"), true);
-    if (path.empty() || path == "<cancel>")
-        return wxID_CANCEL;
-
+    const std::vector<std::string>                    &published_keys = selection.keys;
+    const std::vector<Slic3r::PublishedMaterialEntry> &material_keys  = selection.materials;
     nlohmann::json j = nlohmann::json::array();
     for (const std::string& key : published_keys)
         j.push_back(key);
@@ -20991,12 +21003,12 @@ int Plater::export_published_3mf(const std::vector<std::string>& published_keys,
         full_cfg = wxGetApp().preset_bundle->full_config_secure();
         Slic3r::publish_normalize_material_entries(material_entries, full_cfg, &publish_notices);
     } catch (...) {
-        MessageDialog(this, _L("Failed to export the published 3MF file.\nPlease check whether the folder exists online or if other programs "
-                               "have the file open."),
-                      _L("Publish"), wxOK | wxICON_WARNING)
-            .ShowModal();
-        return wxID_CANCEL;
+        if (error != nullptr)
+            *error = "The published 3MF could not be prepared; see app_log.";
+        return 1;
     }
+    if (notices != nullptr)
+        *notices = publish_notices;
     for (const std::string& notice : publish_notices)
         BOOST_LOG_TRIVIAL(warning) << "publish: " << notice;
     nlohmann::json jm = nlohmann::json::array();
@@ -21118,32 +21130,46 @@ int Plater::export_published_3mf(const std::vector<std::string>& published_keys,
         bool full_pathnames = wxGetApp().app_config->get_bool("export_sources_full_pathnames");
         if (full_pathnames)
             save_strategy = save_strategy | SaveStrategy::FullPathSources;
-        ret = export_3mf(into_path(path), save_strategy, -1, nullptr);
+        ret = export_3mf(fs::path(path), save_strategy, -1, nullptr);
     } catch (...) {
         restore_now();
-        MessageDialog(this,
-                      _L("Failed to export the published 3MF file.\nPlease check whether the folder exists online or if other programs "
-                         "have the file open."),
-                      _L("Publish"), wxOK | wxICON_WARNING)
-            .ShowModal();
-        return wxID_CANCEL;
+        if (error != nullptr)
+            *error = "The published 3MF was not written: the folder may be gone, or another program has the file open.";
+        return 1;
     }
 
     if (ret < 0) {
         restore_now();
+        if (error != nullptr)
+            *error = "The published 3MF was not written: the folder may be gone, or another program has the file open.";
+        return 1;
+    }
+    restore_now();
+
+    // Register the exported file in the "Recently opened" list
+    wxGetApp().mainframe->add_to_recent_projects(from_path(fs::path(path)));
+
+    return 0;
+}
+
+std::string Plater::export_published_3mf(const Slic3r::PublishedSelection &selection, std::string *error)
+{
+    const wxString path = p->get_export_file(FT_3MF, _L("Publish 3MF file as:"), true);
+    if (path.empty() || path == "<cancel>")
+        return {};
+    std::string reason;
+    if (export_published_3mf_to(into_u8(path), selection, &reason) != 0) {
+        // The person's form says in the UI's language what an automated call reads as its error.
         MessageDialog(this,
                       _L("Failed to export the published 3MF file.\nPlease check whether the folder exists online or if other programs "
                          "have the file open."),
                       _L("Publish"), wxOK | wxICON_WARNING)
             .ShowModal();
-        return wxID_CANCEL;
+        if (error != nullptr)
+            *error = reason;
+        return {};
     }
-    restore_now();
-
-    // Register the exported file in the "Recently opened" list
-    wxGetApp().mainframe->add_to_recent_projects(path);
-
-    return wxID_YES;
+    return into_u8(path);
 }
 
 bool Plater::get_pending_published(std::vector<std::string>& out_keys,

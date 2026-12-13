@@ -1164,6 +1164,8 @@ public:
     // diameter in use, or one coarser than the layer grid's anchor nozzle.
     bool                uses_multiple_nozzle_diameters() const;
     bool                has_support_material() const;
+    // Global spiral vase or any print region with per-height-range range_spiral_mode enabled.
+    bool                has_spiral_mode() const;
     // Make sure the background processing has no access to this model_object during this call!
     void                auto_assign_extruders(ModelObject* model_object) const;
 
