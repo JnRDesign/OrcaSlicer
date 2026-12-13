@@ -1975,6 +1975,23 @@ static std::vector<int> apply_master_extruder_preference(const FilamentGroupCont
     return nozzle_ret;
 }
 
+// Orca: on a per-slot hotend rack (H3C) filament_nozzle_map holds physical slots of the rack list, the
+// way the auto grouping writes it back. Resolve a manual map against that list so each hotend keeps its
+// own diameter and slot. The per-type create() gives every nozzle the first extruder's diameter and
+// renumbers the slots, so a 0.6 hotend was announced to the printer as 0.4 (M620.10 H, M983.3 A).
+// std::nullopt when the config has no per-slot rack or the map does not fit it. As in Bambu Studio.
+static std::optional<MultiNozzleUtils::LayeredNozzleGroupResult> group_result_from_rack_slots(const PrintConfig&               print_config,
+                                                                                            const std::vector<unsigned int>& used_filaments)
+{
+    const std::vector<MultiNozzleUtils::NozzleInfo> rack = MultiNozzleUtils::build_nozzle_list_from_extruder_nozzles(print_config);
+    if (rack.empty())
+        return std::nullopt;
+    auto result = MultiNozzleUtils::create_group_from_rack_slots(rack, print_config.filament_nozzle_map.values, used_filaments);
+    if (!result)
+        BOOST_LOG_TRIVIAL(warning) << "Filament nozzle map does not match the rack hotends, using the per-type nozzle list";
+    return result;
+}
+
 // Nozzle-centric grouping. Dispatches by FilamentMapMode and returns a nozzle-aware
 // LayeredNozzleGroupResult. For single-extruder printers (X1/P1/A1/H2S) the grouping engine is not
 // invoked — the trivial all-master map is wrapped in a single-nozzle result, so their g-code is
@@ -2017,8 +2034,11 @@ MultiNozzleUtils::LayeredNozzleGroupResult ToolOrdering::get_recommended_filamen
         // the same failure an unsatisfiable create() yields.
         std::optional<LayeredNozzleGroupResult> nozzle_result;
         if (print_config.filament_volume_map.values.size() == filament_nums &&
-            print_config.filament_nozzle_map.values.size() == filament_nums)
-            nozzle_result = LayeredNozzleGroupResult::create(used_filaments, manual_filament_map, print_config.filament_volume_map.values, print_config.filament_nozzle_map.values, get_extruder_nozzle_stats(print_config.extruder_nozzle_stats.values), diameter);
+            print_config.filament_nozzle_map.values.size() == filament_nums) {
+            nozzle_result = group_result_from_rack_slots(print_config, used_filaments);
+            if (!nozzle_result)
+                nozzle_result = LayeredNozzleGroupResult::create(used_filaments, manual_filament_map, print_config.filament_volume_map.values, print_config.filament_nozzle_map.values, get_extruder_nozzle_stats(print_config.extruder_nozzle_stats.values), diameter);
+        }
         if (!nozzle_result)
             BOOST_LOG_TRIVIAL(error) << "Failed to build nozzle group result from filament nozzle map!";
         return nozzle_result ? *nozzle_result : LayeredNozzleGroupResult();
@@ -2171,6 +2191,8 @@ static MultiNozzleUtils::LayeredNozzleGroupResult build_group_result_from_map(
     if (has_multiple_nozzle &&
         print_config.filament_volume_map.values.size() == filament_nums &&
         print_config.filament_nozzle_map.values.size() == filament_nums) {
+        if (auto g = group_result_from_rack_slots(print_config, used_filaments))
+            return *g;
         float diameter = print_config.nozzle_diameter.values.empty() ? 0.4f : static_cast<float>(print_config.nozzle_diameter.values.front());
         if (auto g = LayeredNozzleGroupResult::create(used_filaments, filament_map_0based, print_config.filament_volume_map.values, print_config.filament_nozzle_map.values, get_extruder_nozzle_stats(print_config.extruder_nozzle_stats.values), diameter))
             return *g;

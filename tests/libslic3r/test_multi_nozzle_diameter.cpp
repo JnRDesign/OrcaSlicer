@@ -209,3 +209,39 @@ TEST_CASE("A synced rack reports the filament sizes no installed hotend has", "[
     CHECK(MultiNozzleUtils::missing_rack_nozzle_diameters(plain, {1}).empty());
     REQUIRE(MultiNozzleUtils::missing_rack_nozzle_diameters(plain, {0, 1}).size() == 1);
 }
+
+TEST_CASE("A manual nozzle map on a synced rack keeps each hotend's slot and diameter", "[MultiNozzle]")
+{
+    PrintConfig config = h3c_config();
+    // Hotends 1, 3 and 4 of the rack: 0.4 Standard, 0.4 Standard, 0.6 High Flow.
+    config.set_deserialize_strict("extruder_nozzle_count", "3");
+    config.set_deserialize_strict("extruder_nozzle_volume_type", "Standard,Standard,High Flow");
+    config.set_deserialize_strict("extruder_nozzle_diameter", "0.4,0.4,0.6");
+    config.set_deserialize_strict("extruder_nozzle_slot", "0,2,3");
+    const std::vector<NozzleInfo>    rack = build_nozzle_list_from_extruder_nozzles(config);
+    const std::vector<unsigned int> used = {0, 1, 2};
+    REQUIRE(rack.size() == 4);
+
+    SECTION("each filament stays on the slot it was given") {
+        auto group = create_group_from_rack_slots(rack, {0, 2, 3}, used);
+        REQUIRE(group.has_value());
+        CHECK(group->get_nozzle_id(0) == 0);
+        CHECK(group->get_nozzle_id(1) == 2);
+        CHECK(group->get_nozzle_id(2) == 3);
+        auto nozzle = group->get_first_nozzle_for_filament(2);
+        REQUIRE(nozzle.has_value());
+        CHECK(nozzle->diameter == "0.6");
+        CHECK(nozzle->volume_type == nvtHighFlow);
+        CHECK(group->get_first_nozzle_for_filament(0)->diameter == "0.4");
+    }
+
+    SECTION("a map that points at an empty slot or outside the rack is refused") {
+        CHECK_FALSE(create_group_from_rack_slots(rack, {0, 1, 3}, used).has_value());
+        CHECK_FALSE(create_group_from_rack_slots(rack, {0, 2, 4}, used).has_value());
+        CHECK_FALSE(create_group_from_rack_slots(rack, {0, 2}, used).has_value());
+    }
+
+    SECTION("an unused filament may point anywhere") {
+        CHECK(create_group_from_rack_slots(rack, {0, 2, 3, -1}, used).has_value());
+    }
+}
