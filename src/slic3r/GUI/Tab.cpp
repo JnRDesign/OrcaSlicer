@@ -4138,6 +4138,85 @@ void TabPrint::toggle_options()
         }
         cb->SetValue(n);
     }
+
+    update_multi_nozzle_auto_options();
+}
+
+// Multi nozzle diameter: the nozzle sizes the project's filaments print with, smallest first. A filament with no
+// size of its own prints with the printer's nozzle.
+static std::vector<double> multi_nozzle_diameters_in_use(const PresetBundle &bundle)
+{
+    const double        primary = primary_nozzle_diameter(bundle.printers.get_edited_preset().config);
+    std::vector<double> diameters;
+    for (size_t idx = 0; idx < bundle.filament_presets.size(); ++idx) {
+        const double size     = bundle.filament_nozzle_diameter(idx);
+        const double diameter = size > EPSILON ? size : primary;
+        if (diameter > EPSILON &&
+            std::none_of(diameters.begin(), diameters.end(), [diameter](double d) { return std::abs(d - diameter) < EPSILON; }))
+            diameters.push_back(diameter);
+    }
+    if (diameters.empty() && primary > EPSILON)
+        diameters.push_back(primary);
+    std::sort(diameters.begin(), diameters.end());
+    return diameters;
+}
+
+// Why a process option is disabled in multi nozzle diameter mode, with the value the slicer uses for each size.
+static wxString multi_nozzle_auto_reason(const std::string &opt_key, double preset_value, const std::vector<double> &diameters)
+{
+    const ConfigOptionDef *def  = print_config_def.get(opt_key);
+    wxString               text = _L("Set automatically for each nozzle diameter while Mixed nozzle sizes is on:");
+    for (double diameter : diameters) {
+        const double value = multi_nozzle_auto_option_value(opt_key, diameter, preset_value);
+        wxString     value_text;
+        if (opt_key == "prime_tower_ramming_line_width" && value <= EPSILON)
+            value_text = _L("Auto");
+        else {
+            value_text = def != nullptr && def->type == coInt ? wxString::Format("%d", int(std::lround(value))) : double_to_string(value);
+            if (def != nullptr && !def->sidetext.empty())
+                value_text += " " + _(def->sidetext);
+        }
+        text += "\n" + format_wxstr(_L("%1% mm nozzle: %2%"), double_to_string(diameter), value_text);
+    }
+    if (opt_key == "ironing_inset")
+        text += "\n" + _L("An ironing inset set in the filament still takes priority.");
+    else if (opt_key == "support_top_z_distance" || opt_key == "support_bottom_z_distance")
+        text += "\n" + _L("Some support and support interface filament combinations use a gap of 0.");
+    text += "\n" + _L("Turn off Mixed nozzle sizes to use the value entered here.");
+    return text;
+}
+
+// Multi nozzle diameter mode replaces some process values with per-size defaults while slicing (see
+// multi_nozzle_auto_option_keys()). Disable those fields and say why, with the value each nozzle size gets, so an
+// edit does not look like it is ignored. A field another rule disabled keeps that rule's reason. Follows Bambu
+// Studio, which shows these options as "Auto" in this mode.
+void TabPrint::update_multi_nozzle_auto_options()
+{
+    if (m_publish_host || m_type == Preset::TYPE_PLATE || m_preset_bundle == nullptr)
+        return;
+    const bool                active    = m_preset_bundle->multi_nozzle_diameter_mode();
+    const std::vector<double> diameters = active ? multi_nozzle_diameters_in_use(*m_preset_bundle) : std::vector<double>();
+    for (const std::string &opt_key : multi_nozzle_auto_option_keys()) {
+        const ConfigOption *opt    = m_config->option(opt_key);
+        const wxString     *reason = m_option_state_registry.disabled_reason(opt_key);
+        auto                marked = m_multi_nozzle_auto_reasons.find(opt_key);
+        const bool          ours   = marked != m_multi_nozzle_auto_reasons.end() && reason != nullptr && *reason == marked->second;
+        // No other rule disables the field.
+        const bool          available = reason == nullptr || ours;
+        if (active && opt != nullptr && available) {
+            const wxString auto_reason = multi_nozzle_auto_reason(opt_key, opt->type() == coInt ? double(opt->getInt()) : opt->getFloat(), diameters);
+            m_multi_nozzle_auto_reasons[opt_key] = auto_reason;
+            m_multi_nozzle_auto_touched.insert(opt_key);
+            toggle_option(opt_key, false, -1, auto_reason);
+            continue;
+        }
+        if (marked != m_multi_nozzle_auto_reasons.end())
+            m_multi_nozzle_auto_reasons.erase(marked);
+        // Pages keep their fields, so a field disabled while its page was shown is enabled again on whichever
+        // page is shown now, once nothing disables it any more.
+        if (available && m_multi_nozzle_auto_touched.count(opt_key) != 0)
+            toggle_option(opt_key, true);
+    }
 }
 
 void TabPrint::update()

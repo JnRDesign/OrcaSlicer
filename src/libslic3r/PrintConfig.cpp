@@ -1074,6 +1074,48 @@ double multi_nozzle_prime_tower_ramming_line_width(double nozzle_diameter, doubl
 double multi_nozzle_prime_tower_feedrate_factor(double nozzle_diameter, double preset_value)
 { return multi_nozzle_value(nozzle_diameter, preset_value, std::array<double, 4> { 1.0, 1.0, 1.0, 1.0 }); }
 
+const std::vector<std::string> &multi_nozzle_auto_option_keys()
+{
+    static const std::vector<std::string> keys {
+        "wall_loops", "top_shell_layers", "top_shell_thickness", "bottom_shell_layers", "bottom_shell_thickness",
+        "support_top_z_distance", "support_bottom_z_distance", "ironing_inset",
+        "prime_tower_line_width", "prime_tower_ramming_line_width", "prime_tower_feedrate_factor" };
+    return keys;
+}
+
+bool is_multi_nozzle_auto_option(const std::string &opt_key)
+{
+    const std::vector<std::string> &keys = multi_nozzle_auto_option_keys();
+    return std::find(keys.begin(), keys.end(), opt_key) != keys.end();
+}
+
+double multi_nozzle_auto_option_value(const std::string &opt_key, double nozzle_diameter, double preset_value)
+{
+    // The zero guards match the slicing code: no walls, no top / bottom shell layers and a zero support gap
+    // (soluble supports) are kept as set.
+    if (opt_key == "wall_loops")
+        return preset_value > 0. ? multi_nozzle_wall_loops(nozzle_diameter, int(preset_value + 0.5)) : preset_value;
+    if (opt_key == "top_shell_layers")
+        return preset_value > 0. ? multi_nozzle_top_shell_layers(nozzle_diameter, int(preset_value + 0.5)) : preset_value;
+    if (opt_key == "top_shell_thickness")
+        return multi_nozzle_top_shell_thickness(nozzle_diameter, preset_value);
+    if (opt_key == "bottom_shell_layers")
+        return preset_value > 0. ? multi_nozzle_bottom_shell_layers(nozzle_diameter, int(preset_value + 0.5)) : preset_value;
+    if (opt_key == "bottom_shell_thickness")
+        return multi_nozzle_bottom_shell_thickness(nozzle_diameter, preset_value);
+    if (opt_key == "support_top_z_distance" || opt_key == "support_bottom_z_distance")
+        return preset_value > EPSILON ? multi_nozzle_support_z_distance(nozzle_diameter, preset_value) : preset_value;
+    if (opt_key == "ironing_inset")
+        return multi_nozzle_ironing_inset(nozzle_diameter, preset_value);
+    if (opt_key == "prime_tower_line_width")
+        return multi_nozzle_prime_tower_line_width(nozzle_diameter, preset_value);
+    if (opt_key == "prime_tower_ramming_line_width")
+        return multi_nozzle_prime_tower_ramming_line_width(nozzle_diameter, preset_value);
+    if (opt_key == "prime_tower_feedrate_factor")
+        return multi_nozzle_prime_tower_feedrate_factor(nozzle_diameter, preset_value);
+    return preset_value;
+}
+
 MultiNozzleRackSlots build_multi_nozzle_rack_for_filaments(const ConfigBase &printer_config, const std::vector<double> &filament_sizes)
 {
     MultiNozzleRackSlots rack;

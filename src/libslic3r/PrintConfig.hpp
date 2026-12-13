@@ -775,6 +775,13 @@ extern double multi_nozzle_bottom_shell_thickness(double nozzle_diameter, double
 extern double multi_nozzle_support_z_distance(double nozzle_diameter, double preset_value);
 extern double multi_nozzle_retraction_length(double nozzle_diameter, double preset_value);
 extern double multi_nozzle_ironing_inset(double nozzle_diameter, double preset_value);
+// The process options those per-size defaults replace while the mode is on (the GUI marks them as set per
+// nozzle diameter), and the value the slicer uses for one of them on a nozzle of this size. Returns preset_value
+// where the slicer keeps it: another key, a nonstandard size, or a zero the slicer leaves alone (no walls, no
+// shell layers, a zero support gap). Shell layer counts are per band, as above.
+extern const std::vector<std::string> &multi_nozzle_auto_option_keys();
+extern bool   is_multi_nozzle_auto_option(const std::string &opt_key);
+extern double multi_nozzle_auto_option_value(const std::string &opt_key, double nozzle_diameter, double preset_value);
 
 // Multi nozzle diameter: a per-slot rack for a single-extruder hotend rack (H3C) that carries the nozzle sizes
 // the filaments ask for, used when no printer sync supplied the real rack. Slot 0 is the AMS-fed hotend and

@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+#include <string>
 #include <vector>
 #include <cstddef>
 
@@ -208,4 +209,40 @@ TEST_CASE("A synced rack reports the filament sizes no installed hotend has", "[
     plain.filament_diameter_map.values = {"0.6", "0.4"};
     CHECK(MultiNozzleUtils::missing_rack_nozzle_diameters(plain, {1}).empty());
     REQUIRE(MultiNozzleUtils::missing_rack_nozzle_diameters(plain, {0, 1}).size() == 1);
+}
+
+TEST_CASE("The per-diameter process values the GUI shows match what the slicer uses", "[MultiNozzle]")
+{
+    for (const std::string &key : multi_nozzle_auto_option_keys())
+        REQUIRE(is_multi_nozzle_auto_option(key));
+    REQUIRE_FALSE(is_multi_nozzle_auto_option("layer_height"));
+    REQUIRE_FALSE(is_multi_nozzle_auto_option("sparse_infill_density"));
+
+    SECTION("standard sizes get the per-size defaults") {
+        CHECK(multi_nozzle_auto_option_value("wall_loops", 0.2, 3) == 4);
+        CHECK(multi_nozzle_auto_option_value("wall_loops", 0.6, 3) == multi_nozzle_wall_loops(0.6, 3));
+        CHECK(multi_nozzle_auto_option_value("top_shell_layers", 0.2, 4) == multi_nozzle_top_shell_layers(0.2, 4));
+        CHECK(multi_nozzle_auto_option_value("bottom_shell_layers", 0.4, 4) == multi_nozzle_bottom_shell_layers(0.4, 4));
+        CHECK(multi_nozzle_auto_option_value("top_shell_thickness", 0.4, 2.0) == Catch::Approx(multi_nozzle_top_shell_thickness(0.4, 2.0)));
+        CHECK(multi_nozzle_auto_option_value("bottom_shell_thickness", 0.4, 2.0) == Catch::Approx(multi_nozzle_bottom_shell_thickness(0.4, 2.0)));
+        CHECK(multi_nozzle_auto_option_value("support_top_z_distance", 0.2, 0.25) == Catch::Approx(0.1));
+        CHECK(multi_nozzle_auto_option_value("support_bottom_z_distance", 0.6, 0.25) == Catch::Approx(0.2));
+        CHECK(multi_nozzle_auto_option_value("ironing_inset", 0.4, 0.0) == Catch::Approx(multi_nozzle_ironing_inset(0.4, 0.0)));
+        CHECK(multi_nozzle_auto_option_value("prime_tower_line_width", 0.2, 1.0) == Catch::Approx(0.4));
+        CHECK(multi_nozzle_auto_option_value("prime_tower_line_width", 0.6, 1.0) == Catch::Approx(0.8));
+    }
+
+    SECTION("zeros the slicer keeps stay zero") {
+        CHECK(multi_nozzle_auto_option_value("wall_loops", 0.2, 0) == 0);
+        CHECK(multi_nozzle_auto_option_value("top_shell_layers", 0.2, 0) == 0);
+        CHECK(multi_nozzle_auto_option_value("bottom_shell_layers", 0.2, 0) == 0);
+        CHECK(multi_nozzle_auto_option_value("support_top_z_distance", 0.2, 0.) == 0.);
+        CHECK(multi_nozzle_auto_option_value("support_bottom_z_distance", 0.4, 0.) == 0.);
+    }
+
+    SECTION("a nonstandard size or another key keeps the preset value") {
+        CHECK(multi_nozzle_auto_option_value("wall_loops", 0.25, 3) == 3);
+        CHECK(multi_nozzle_auto_option_value("support_top_z_distance", 1.0, 0.3) == Catch::Approx(0.3));
+        CHECK(multi_nozzle_auto_option_value("layer_height", 0.2, 0.28) == Catch::Approx(0.28));
+    }
 }
