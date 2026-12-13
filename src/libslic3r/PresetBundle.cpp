@@ -4848,6 +4848,8 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
     std::vector<std::string> ams_filament_colors;
     std::vector<std::string> ams_filament_color_types;
     std::vector<AMSMapInfo>  ams_array_maps;
+    // The hotend each entry of ams_filament_presets feeds (H3C), kept in step with it.
+    std::vector<TrayNozzle>  ams_preset_nozzles;
     ams_multi_color_filment.clear();
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": filament_ams_list size: %1%") % filament_ams_list.size();
     struct AmsInfo
@@ -4859,6 +4861,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         std::string filament_color_type = "";
         std::string filament_preset = "";
         std::vector<std::string> mutli_filament_color;
+        TrayNozzle nozzle;
     };
     auto is_double_extruder = get_printer_extruder_count() == 2;
     std::vector<AmsInfo> ams_infos;
@@ -4874,6 +4877,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         auto slot_id    = ams.opt_string("slot_id", 0u);
         auto is_placeholder = ams.has("filament_slot_placeholder") && ams.opt_bool("filament_slot_placeholder", 0u);
         ams_infos.push_back({filament_id.empty() ? false : true, false, is_placeholder, filament_color});
+        ams_infos.back().nozzle = TrayNozzle::from_tray(ams);
         AMSMapInfo temp = {ams_id, slot_id};
         ams_array_maps.push_back(temp);
         index++;
@@ -4885,6 +4889,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
                     }
                 }
                 ams_filament_presets.push_back("Generic PLA");//for unknow matieral
+                ams_preset_nozzles.push_back(ams_infos.back().nozzle);
                 auto default_unknown_color = "#CECECE";
                 ams_filament_colors.push_back(default_unknown_color);
                 ams_filament_color_types.push_back("1");
@@ -4895,6 +4900,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
             } else if (is_placeholder) {
                 // Orca: push placeholders to keep index alignment with ams_infos
                 ams_filament_presets.push_back("");
+                ams_preset_nozzles.push_back(ams_infos.back().nozzle);
                 ams_filament_colors.push_back("");
                 ams_filament_color_types.push_back("");
                 ams_multi_color_filment.push_back({});
@@ -4903,6 +4909,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         }
         if (!filament_changed && this->filament_presets.size() > ams_filament_presets.size()) {
             ams_filament_presets.push_back(this->filament_presets[ams_filament_presets.size()]);
+            ams_preset_nozzles.push_back(ams_infos.back().nozzle);
             ams_filament_colors.push_back(filament_color);
             ams_filament_color_types.push_back(filament_color_type);
             ams_multi_color_filment.push_back(filament_multi_color);
@@ -4957,6 +4964,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
                 // Prefer old selection
                 if (ams_filament_presets.size() < this->filament_presets.size()) {
                     ams_filament_presets.push_back(this->filament_presets[ams_filament_presets.size()]);
+                    ams_preset_nozzles.push_back(ams_infos.back().nozzle);
                     ams_filament_colors.push_back(filament_color);
                     ams_filament_color_types.push_back(filament_color_type);
                     ams_multi_color_filment.push_back(filament_multi_color);
@@ -4983,6 +4991,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
             filament_id = iter->filament_id;
         }
         ams_filament_presets.push_back(iter->name);
+        ams_preset_nozzles.push_back(ams_infos.back().nozzle);
         ams_filament_colors.push_back(filament_color);
         ams_filament_color_types.push_back(filament_color_type);
         ams_multi_color_filment.push_back(filament_multi_color);
@@ -5059,6 +5068,9 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         return current && synced && !current->is_system && current->is_compatible &&
                !synced->filament_id.empty() && current->filament_id == synced->filament_id ? current_name : ams_name;
     };
+
+    // The hotend of the tray synced into each physical filament slot; unknown for a slot no tray was synced into.
+    std::vector<TrayNozzle> slot_nozzles;
 
     if (color_only) {
         auto get_map_index = [&ams_infos](const std::vector<AMSMapInfo> &infos, const AMSMapInfo &temp) {
@@ -5161,6 +5173,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
         auto exist_colors = filament_color->values;
         auto exist_color_types = filament_color_type->values;
         auto exist_filament_presets = this->filament_presets;
+        std::vector<TrayNozzle> exist_nozzles(exist_colors.size());
         std::vector<std::vector<std::string>> exist_multi_color_filment;
         exist_multi_color_filment.resize(exist_colors.size());
         for (int i = 0; i < exist_colors.size(); i++) {
@@ -5174,6 +5187,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
                     exist_color_types[i]      = ams_filament_color_types[valid_index];
                     exist_filament_presets[i] = synced_preset_name(exist_filament_presets[i], ams_filament_presets[valid_index]);
                     exist_multi_color_filment[i] = ams_multi_color_filment[valid_index];
+                    exist_nozzles[i]             = ams_infos[valid_index].nozzle;
                 } else {
                     BOOST_LOG_TRIVIAL(error) << __FUNCTION__ << "check error: array bound (mapping exist)";
                 }
@@ -5235,12 +5249,14 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
                 exist_colors.push_back(need_append_colors[i].filament_color);
                 exist_color_types.push_back(need_append_colors[i].filament_color_type);
                 exist_multi_color_filment.push_back(need_append_colors[i].mutli_filament_color);
+                exist_nozzles.push_back(need_append_colors[i].nozzle);
             }
         }
         filament_color->values = exist_colors;
         filament_color_type->values = exist_color_types;
         ams_multi_color_filment = exist_multi_color_filment;
         this->filament_presets = exist_filament_presets;
+        slot_nozzles           = exist_nozzles;
         filament_map->values.resize(exist_filament_presets.size(), 1);
         filament_volume_map->values.resize(exist_filament_presets.size(), static_cast<int>(NozzleVolumeType::nvtStandard));
     }
@@ -5260,6 +5276,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
             std::vector<std::string> result_color_types;
             std::vector<std::string> result_presets;
             std::vector<std::vector<std::string>> result_multi_colors;
+            std::vector<TrayNozzle> result_nozzles;
 
             for (size_t i = 0; i < total; i++) {
                 bool is_loaded = (i < ams_infos.size() && ams_infos[i].valid);
@@ -5276,12 +5293,14 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
                     result_multi_colors.push_back(
                         i < ams_multi_color_filment.size() ? ams_multi_color_filment[i]
                                                            : std::vector<std::string>{ams_filament_colors[i]});
+                    result_nozzles.push_back(i < ams_preset_nozzles.size() ? ams_preset_nozzles[i] : TrayNozzle());
                 } else if (i < exist_presets.size()) {
                     // Empty tray or beyond tray count: keep existing filament
                     result_colors.push_back(exist_colors[i]);
                     result_color_types.push_back(exist_color_types[i]);
                     result_presets.push_back(exist_presets[i]);
                     result_multi_colors.push_back({exist_colors[i]});
+                    result_nozzles.push_back(TrayNozzle());
                 } else {
                     // New slot beyond existing count: prefer a generic filament preset
                     auto it = std::find_if(filaments.begin(), filaments.end(), [](const Preset &f) {
@@ -5293,6 +5312,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
                     result_color_types.push_back("1");
                     result_presets.push_back(fallback_name);
                     result_multi_colors.push_back({"#CECECE"});
+                    result_nozzles.push_back(TrayNozzle());
                 }
             }
 
@@ -5300,6 +5320,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
             filament_color_type->values = result_color_types;
             this->filament_presets      = result_presets;
             ams_multi_color_filment     = result_multi_colors;
+            slot_nozzles                = result_nozzles;
             filament_map->values.resize(total, 1);
             filament_volume_map->values.resize(total, static_cast<int>(NozzleVolumeType::nvtStandard));
         } else {
@@ -5311,6 +5332,7 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
             for (size_t i = 0; i < std::min(ams_filament_presets.size(), this->filament_presets.size()); i++)
                 ams_filament_presets[i] = synced_preset_name(this->filament_presets[i], ams_filament_presets[i]);
             this->filament_presets = ams_filament_presets;
+            slot_nozzles           = ams_preset_nozzles;
             filament_map->values.resize(ams_filament_colors.size(), 1);
             filament_volume_map->values.resize(ams_filament_colors.size(), static_cast<int>(NozzleVolumeType::nvtStandard));
         }
@@ -5351,6 +5373,10 @@ unsigned int PresetBundle::sync_ams_list(std::vector<std::pair<DynamicPrintConfi
             if (mixed_per_part_opt)   mixed_per_part_opt->values.push_back((unsigned char)snap.mixed_gradient_per_part);
         }
     }
+
+    // Mixed nozzle sizes: each synced filament prints with the hotend its tray feeds (H3C).
+    if (!color_only)
+        apply_synced_tray_nozzles(slot_nozzles);
 
     // Update ams_multi_color_filment
     update_filament_multi_color();
@@ -8971,6 +8997,58 @@ void PresetBundle::set_filament_nozzle_diameter(size_t filament_idx, double diam
     sync_mixed_filament_nozzle_diameters(this->project_config);
     this->update_multi_nozzle_rack();
     this->apply_filament_nozzle_size_presets();
+}
+
+TrayNozzle TrayNozzle::from_tray(const DynamicPrintConfig &tray)
+{
+    TrayNozzle nozzle;
+    if (const auto *diameters = tray.option<ConfigOptionFloats>("tray_nozzle_diameter");
+        diameters != nullptr && !diameters->values.empty() && diameters->values.front() > EPSILON)
+        nozzle.diameter = diameters->values.front();
+    if (const auto *types = tray.option<ConfigOptionInts>("tray_nozzle_volume_type");
+        types != nullptr && !types->values.empty() && types->values.front() >= 0 && types->values.front() <= int(nvtMaxNozzleVolumeType))
+        nozzle.volume_type = types->values.front();
+    return nozzle;
+}
+
+std::vector<size_t> PresetBundle::apply_synced_tray_nozzles(const std::vector<TrayNozzle> &tray_nozzles)
+{
+    std::vector<size_t> changed;
+    if (! this->multi_nozzle_diameter_mode())
+        return changed;
+    const size_t slots        = this->filament_presets.size();
+    auto        *diameter_map = this->project_config.option<ConfigOptionStrings>("filament_diameter_map", true);
+    auto        *volume_map   = this->project_config.option<ConfigOptionInts>("filament_volume_map", true);
+    if (diameter_map->values.size() < slots)
+        diameter_map->values.resize(slots);
+    if (volume_map->values.size() < slots)
+        volume_map->values.resize(slots, int(nvtStandard));
+    for (size_t idx = 0; idx < std::min(tray_nozzles.size(), slots); ++idx) {
+        const TrayNozzle &nozzle = tray_nozzles[idx];
+        // A mixed slot prints with its components' hotends.
+        if (! nozzle.known() || this->is_mixed_filament(idx))
+            continue;
+        // The size the printer reports, even when the filament has no preset for it: the filament is in a tray
+        // that feeds that hotend, so that is the hotend it prints with.
+        const std::string size         = float_to_string_decimal_point(nozzle.diameter, 2);
+        bool              slot_changed = false;
+        if (diameter_map->values[idx] != size) {
+            diameter_map->values[idx] = size;
+            slot_changed              = true;
+        }
+        if (nozzle.volume_type >= 0 && volume_map->values[idx] != nozzle.volume_type) {
+            volume_map->values[idx] = nozzle.volume_type;
+            slot_changed            = true;
+        }
+        if (slot_changed)
+            changed.emplace_back(idx);
+    }
+    if (! changed.empty()) {
+        sync_mixed_filament_nozzle_diameters(this->project_config);
+        this->update_multi_nozzle_rack();
+        this->apply_filament_nozzle_size_presets();
+    }
+    return changed;
 }
 
 // Multi nozzle diameter: sizes in hundredths of a millimetre, so 0.4 and 0.40 compare equal.

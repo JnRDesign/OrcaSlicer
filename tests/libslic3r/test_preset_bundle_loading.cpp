@@ -439,6 +439,100 @@ TEST_CASE("A new filament slot copies the last physical filament, not a mixed on
     CHECK(bundle.filament_presets[3] == "PLA B");
 }
 
+// An H3C-shaped printer (one extruder with a 9-hotend rack) and two filaments the AMS names by filament_id.
+static void setup_hotend_rack_bundle(PresetBundle &bundle, bool mixed_nozzle_sizes)
+{
+    DynamicPrintConfig &printer = bundle.printers.get_edited_preset().config;
+    printer.option<ConfigOptionFloats>("nozzle_diameter", true)->values                 = {0.4};
+    printer.option<ConfigOptionIntsNullable>("extruder_max_nozzle_count", true)->values = {9};
+    printer.option<ConfigOptionBool>("handle_hotend_as_extruder", true)->value          = true;
+    bundle.project_config.set_key_value("multi_nozzle_diameter_mode", new ConfigOptionBool(mixed_nozzle_sizes));
+    add_inmemory_preset(bundle.filaments, "PLA A").filament_id = "TESTA";
+    add_inmemory_preset(bundle.filaments, "PLA B").filament_id = "TESTB";
+    bundle.filament_presets = {"PLA A", "PLA B"};
+    bundle.project_config.option<ConfigOptionStrings>("filament_colour")->values      = {"#FF0000", "#00FF00"};
+    bundle.project_config.option<ConfigOptionStrings>("filament_colour_type")->values = {"1", "1"};
+    bundle.project_config.option<ConfigOptionStrings>("filament_diameter_map", true)->values = {"", "0.60"};
+    bundle.project_config.option<ConfigOptionInts>("filament_volume_map", true)->values      = {int(nvtStandard), int(nvtStandard)};
+}
+
+// A tray of filament_ams_list as the GUI builds it; `diameter` 0 leaves it without a bound hotend.
+static DynamicPrintConfig ams_tray(const std::string &filament_id, const std::string &slot_id, const std::string &colour,
+                                   double diameter, NozzleVolumeType volume_type)
+{
+    DynamicPrintConfig tray;
+    tray.set_key_value("filament_id", new ConfigOptionStrings{filament_id});
+    tray.set_key_value("ams_id", new ConfigOptionStrings{"0"});
+    tray.set_key_value("slot_id", new ConfigOptionStrings{slot_id});
+    tray.set_key_value("filament_type", new ConfigOptionStrings{"PLA"});
+    tray.set_key_value("tray_name", new ConfigOptionStrings{"A" + slot_id});
+    tray.set_key_value("filament_colour", new ConfigOptionStrings{colour});
+    tray.set_key_value("filament_multi_colour", new ConfigOptionStrings{colour});
+    tray.set_key_value("filament_colour_type", new ConfigOptionStrings{"1"});
+    tray.set_key_value("filament_exist", new ConfigOptionBools{true});
+    if (diameter > 0.) {
+        tray.set_key_value("tray_nozzle_diameter", new ConfigOptionFloats{diameter});
+        tray.set_key_value("tray_nozzle_volume_type", new ConfigOptionInts{int(volume_type)});
+    }
+    return tray;
+}
+
+static unsigned int sync_ams_overwrite(PresetBundle &bundle)
+{
+    std::vector<std::pair<DynamicPrintConfig *, std::string>> unknowns;
+    std::map<int, AMSMapInfo>                                 maps;
+    MergeFilamentInfo                                         merge_info;
+    return bundle.sync_ams_list(unknowns, /*use_map=*/false, maps, /*enable_append=*/false, merge_info);
+}
+
+// Bambu H3C: every AMS tray feeds one rack hotend. A sync gives each filament that hotend's size and flow,
+// as Bambu Studio does, instead of leaving the user to set them per filament.
+TEST_CASE("AMS sync gives each filament the hotend its tray feeds", "[Preset][Bundle][MultiNozzle]")
+{
+    PresetBundle bundle;
+    setup_hotend_rack_bundle(bundle, /*mixed_nozzle_sizes=*/true);
+    REQUIRE(bundle.multi_nozzle_diameter_mode());
+    bundle.filament_ams_list[0x10000 + 0] = ams_tray("TESTB", "0", "#0000FF", 0.8, nvtHighFlow);
+    bundle.filament_ams_list[0x10000 + 1] = ams_tray("TESTA", "1", "#FFFF00", 0., nvtStandard);
+
+    REQUIRE(sync_ams_overwrite(bundle) == 2);
+
+    REQUIRE(bundle.filament_presets == std::vector<std::string>{"PLA B", "PLA A"});
+    CHECK(bundle.filament_nozzle_diameter(0) == Catch::Approx(0.8));
+    const auto &volumes = bundle.project_config.option<ConfigOptionInts>("filament_volume_map")->values;
+    REQUIRE(volumes.size() == 2);
+    CHECK(volumes[0] == int(nvtHighFlow));
+    // No hotend is known for the second tray: the slot keeps the size and flow it had.
+    CHECK(bundle.filament_nozzle_diameter(1) == Catch::Approx(0.6));
+    CHECK(volumes[1] == int(nvtStandard));
+}
+
+TEST_CASE("AMS sync leaves nozzle sizes alone outside mixed nozzle size mode", "[Preset][Bundle][MultiNozzle]")
+{
+    PresetBundle bundle;
+    setup_hotend_rack_bundle(bundle, /*mixed_nozzle_sizes=*/false);
+    bundle.filament_ams_list[0x10000 + 0] = ams_tray("TESTA", "0", "#0000FF", 0.8, nvtHighFlow);
+    bundle.filament_ams_list[0x10000 + 1] = ams_tray("TESTB", "1", "#FFFF00", 0.2, nvtStandard);
+
+    REQUIRE(sync_ams_overwrite(bundle) == 2);
+
+    const auto &sizes = bundle.project_config.option<ConfigOptionStrings>("filament_diameter_map")->values;
+    REQUIRE(sizes.size() >= 2);
+    CHECK(sizes[0].empty());
+    CHECK(sizes[1] == "0.60");
+    const auto &volumes = bundle.project_config.option<ConfigOptionInts>("filament_volume_map")->values;
+    CHECK(volumes[0] == int(nvtStandard));
+}
+
+TEST_CASE("A tray without a hotend stamp reads as unknown", "[Preset][Bundle][MultiNozzle]")
+{
+    CHECK_FALSE(TrayNozzle::from_tray(ams_tray("TESTA", "0", "#0000FF", 0., nvtStandard)).known());
+    const TrayNozzle nozzle = TrayNozzle::from_tray(ams_tray("TESTA", "0", "#0000FF", 0.6, nvtTPU285));
+    CHECK(nozzle.known());
+    CHECK(nozzle.diameter == Catch::Approx(0.6));
+    CHECK(nozzle.volume_type == int(nvtTPU285));
+}
+
 TEST_CASE("A preset bundle builds its full config before its presets load", "[Preset][Bundle][Regression]")
 {
     PresetBundle bundle;
