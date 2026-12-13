@@ -24,7 +24,39 @@ void DevNozzleRack::Reset()
 {
     m_position = RACK_POS_UNKNOWN;
     m_status = RACK_STATUS_UNKNOWN;
+    m_rack_type = RackType::None;
+    m_rack_cali_detail_bits = 0;
     m_rack_nozzles.clear();
+}
+
+// Orca: hotend positions on each kind of rack, as Bambu Studio counts them. An unknown rack keeps the
+// H2C's six so older firmware that sends no type still shows its rack.
+int DevNozzleRack::GetRackSlotCount() const
+{
+    switch (m_rack_type) {
+    case RackType_A: return 9;
+    case RackType_B: return 7;
+    default: return 6;
+    }
+}
+
+bool DevNozzleRack::IsHotendDockingCalibrated(int addr_id) const
+{
+    if (addr_id < 0) {
+        return false;
+    }
+    return DevUtil::get_flag_bits(m_rack_cali_detail_bits, 5 + addr_id, 1) == 1;
+}
+
+bool DevNozzleRack::HasHotendSlotDockingCalibrated() const
+{
+    const int slot_count = GetRackSlotCount();
+    for (int addr_id = 0; addr_id < slot_count; ++addr_id) {
+        if (IsHotendDockingCalibrated(addr_id)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void DevNozzleRack::SendReadingFinished()
@@ -112,6 +144,7 @@ void DevNozzleRack::ParseRackInfoV1_0(const nlohmann::json& rack_info)
     if (rack_info.contains("info2") && rack_info["info2"].is_number_integer()) {
         const int info2 = rack_info["info2"].get<int>();
         m_rack_type = (RackType) DevUtil::get_flag_bits(info2, 1, 4);
+        m_rack_cali_detail_bits = info2; // docking calibration per position, bit 5 + addr_id
     }
 
     DevJsonValParser::ParseVal(rack_info, "pos", m_position, RACK_POS_UNKNOWN);

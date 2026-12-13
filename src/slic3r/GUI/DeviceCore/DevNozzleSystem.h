@@ -52,8 +52,25 @@ using DevAmsSlotId = std::pair<int, int>; // H3C_DATA_LAYER (same as DevDefs.h)
        static std::string          ToNozzleFlowString(const NozzleFlowType& type);// untranslated "Standard"/"High Flow"/"TPU High Flow"/"E3D High Flow" ("" for none) — the raw literal serialized into the get_auto_nozzle_mapping payload
        static wxString             GetNozzleTypeStr(NozzleType type);
 
+       // Orca: what kind of tool sits in this position, from the first letter of the reported type
+       // ("H..." hotend, "C..." cutter, "CE.." pen), as Bambu Studio classifies it.
+       enum class ToolKind : int
+       {
+           Unknown = -1,
+           Hotend  = 0,
+           Cutter  = 1,
+           Pen     = 2,
+       };
+
    public:
        bool     IsEmpty() const { return m_nozzle_id < 0; }
+
+       // Orca: physical presence on a hotend-rack printer (nozzle.exist / nozzle.hc bits). A tool
+       // the holder still reports as connected but that is not there has been detached by hand.
+       bool     IsExist() const { return m_is_exist && m_nozzle_id > -1; }
+       bool     IsToolLostInHolder() const { return m_hc_state && !m_is_exist && m_nozzle_id > -1; }
+       ToolKind GetToolKind() const { return m_tool_kind; }
+       bool     IsHotend() const { return m_tool_kind == ToolKind::Hotend; }
 
        void     SetRack(const std::weak_ptr<DevNozzleRack>& rack) { m_nozzle_rack = rack; }
 
@@ -103,7 +120,7 @@ using DevAmsSlotId = std::pair<int, int>; // H3C_DATA_LAYER (same as DevDefs.h)
        std::optional<NozzleTempStatus> GetRackNozzleTempStatus() const { return m_temp_status; }
        bool HasFilamentAtNozzleInlet() const { return m_has_filament_in_nozzle; }
        std::optional<DevAmsSlotId> GetSlotNowId() const { return m_slot_now; }
-       std::vector<int> GetBindAms() const { return m_bind_ams; }
+       const std::vector<int>& GetBindAms() const { return m_bind_ams; }
        bool IsInBindAms(int ams_id) const { for (int id : m_bind_ams) { if (id == ams_id) return true; } return false; }
        int  GetSwitchCount() const { return m_nozzle_switch_count; }
        std::string GetSerialNumber() const;// the hotend's own "sn", else the one in its firmware info
@@ -114,6 +131,8 @@ using DevAmsSlotId = std::pair<int, int>; // H3C_DATA_LAYER (same as DevDefs.h)
 
    private:
        bool m_on_rack = false;
+       bool m_is_exist = true;  // nozzle.exist bit; printers without it only list present nozzles
+       ToolKind m_tool_kind = ToolKind::Hotend;
 
        int   m_stat = 0;
        float m_wear = 0.0f;
@@ -156,6 +175,9 @@ using DevAmsSlotId = std::pair<int, int>; // H3C_DATA_LAYER (same as DevDefs.h)
 
        // nozzle by position id: pos_id < 0x10 -> extruder nozzle, else rack nozzle at (pos_id - 0x10)
        DevNozzle                       GetNozzleByPosId(int pos_id) const { return pos_id < 0x10 ? GetExtNozzle(pos_id) : GetRackNozzle(pos_id - 0x10); }
+
+       // Orca: the toolhead or rack nozzle reporting this rack position (addr_id), H3C
+       std::optional<DevNozzle>        GetNozzleOptByAddrId(int addr_id) const;
 
        // nozzles on extruder
        bool                            ContainsExtNozzle(int id) const { return m_ext_nozzles.find(id) != m_ext_nozzles.end(); }
