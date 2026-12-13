@@ -53,6 +53,17 @@ struct AMSMapInfo
     std::string ams_id{""};
     std::string slot_id{""};
 };
+// The rack hotend an AMS tray or external spool feeds on a printer that binds each tray to a hotend (Bambu H3C).
+// The GUI stamps it on the tray in filament_ams_list as tray_nozzle_diameter / tray_nozzle_volume_type.
+struct TrayNozzle
+{
+    double diameter{0.};    // mm, 0 when no hotend is known
+    int    volume_type{-1}; // NozzleVolumeType, -1 when unknown
+
+    bool known() const { return diameter > 0.; }
+    // The stamp on a tray of filament_ams_list; unknown when the tray carries none.
+    static TrayNozzle from_tray(const DynamicPrintConfig &tray);
+};
 struct AMSComboInfo
 {
     std::vector<std::string>              ams_filament_colors;
@@ -664,6 +675,10 @@ public:
     // Nozzle size a filament is printed with in the mode; 0 when it follows the printer's nozzle.
     double                      filament_nozzle_diameter(size_t filament_idx) const;
     void                        set_filament_nozzle_diameter(size_t filament_idx, double diameter);
+    // After an AMS sync: each filament prints with the size and flow of the rack hotend its tray feeds, as Bambu
+    // Studio does. tray_nozzles[i] is the hotend of the tray synced into filament slot i; a slot whose hotend is
+    // unknown keeps its size and flow. Does nothing outside the mode. Returns the slots that changed.
+    std::vector<size_t>         apply_synced_tray_nozzles(const std::vector<TrayNozzle> &tray_nozzles);
     // Rebuild the project's per-slot rack (extruder_nozzle_*) from the filament sizes, see
     // build_multi_nozzle_rack_for_filaments(). Clears the per-slot keys when the mode is off.
     void                        update_multi_nozzle_rack();

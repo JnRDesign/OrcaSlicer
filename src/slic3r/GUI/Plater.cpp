@@ -260,6 +260,7 @@
 #include "MsgDialog.hpp"
 #include "Widgets/MultiNozzleSync.hpp"           // NozzleOption, tryPopUpMultiNozzleDialog, setExtruderNozzleCount
 #include "DeviceCore/DevNozzleSystem.h"          // DevNozzle, GetExtNozzles / GetRackNozzles
+#include "DeviceCore/DevNozzleRack.h"            // IsDirectConnectedRack
 #include "ProjectDirtyStateManager.hpp"
 #include "Gizmos/GLGizmoSimplify.hpp" // create suggestion notification
 #include "Gizmos/GLGizmoSVG.hpp" // Drop SVG file
@@ -6462,6 +6463,56 @@ void Sidebar::on_bed_type_change(BedType bed_type)
  * @param obj The MachineObject representing the connected printer (nullable)
  * @return Map of tray indices to filament configurations
  */
+// A printer whose rack hotends each have their own feed (Bambu H3C) binds every AMS tray or external spool to one
+// hotend. Stamp each tray with the size and flow of the hotend it feeds (tray_nozzle_diameter and
+// tray_nozzle_volume_type), so an AMS sync can give the filament that hotend, as Bambu Studio's
+// build_filament_ams_list_for_n1x() does. A tray no hotend is bound to stays unstamped.
+static void stamp_trays_with_bound_hotends(MachineObject *obj, std::map<int, DynamicPrintConfig> &trays)
+{
+    const DevNozzleSystem *nozzle_system = obj != nullptr ? obj->GetNozzleSystem() : nullptr;
+    if (nozzle_system == nullptr || nozzle_system->GetNozzleRack() == nullptr || !nozzle_system->GetNozzleRack()->IsDirectConnectedRack())
+        return;
+    std::shared_ptr<DevFilaSystem> fila_system = obj->GetFilaSystem();
+    if (!fila_system)
+        return;
+
+    // The hotends in a stable order, the rack first, then the one on the toolhead (it keeps its rack address).
+    auto hotend_key = [](const DevNozzle &nozzle) { return nozzle.GetAddrId().value_or(nozzle.GetNozzleId()); };
+    std::map<int, const DevNozzle *> hotends;
+    for (const auto &[id, nozzle] : nozzle_system->GetRackNozzles())
+        hotends[hotend_key(nozzle)] = &nozzle;
+    for (const auto &[id, nozzle] : nozzle_system->GetExtNozzles())
+        hotends.emplace(hotend_key(nozzle), &nozzle);
+
+    // (ams_id, slot_id) of a tray -> the hotend it feeds. A hotend's own slot binding comes first, so an AMS bound
+    // whole to one hotend never takes a slot that feeds another hotend directly.
+    std::map<std::pair<std::string, std::string>, const DevNozzle *> bound;
+    for (const auto &[key, nozzle] : hotends) {
+        if (nozzle->IsEmpty() || nozzle->GetNozzleDiameter() <= 0.f)
+            continue;
+        if (const std::optional<DevAmsSlotId> slot = nozzle_system->GetBindAmsSlot(*nozzle))
+            bound.emplace(std::make_pair(std::to_string(slot->first), std::to_string(slot->second)), nozzle);
+    }
+    for (const auto &[key, nozzle] : hotends) {
+        if (nozzle->IsEmpty() || nozzle->GetNozzleDiameter() <= 0.f)
+            continue;
+        for (int ams_id : nozzle->GetBindAms())
+            if (const DevAms *ams = fila_system->GetAmsById(std::to_string(ams_id)))
+                for (const auto &[slot_id, tray] : ams->GetTrays())
+                    if (tray != nullptr)
+                        bound.emplace(std::make_pair(std::to_string(ams_id), slot_id), nozzle);
+    }
+
+    for (auto &[idx, tray] : trays) {
+        auto it = bound.find(std::make_pair(tray.opt_string("ams_id", 0u), tray.opt_string("slot_id", 0u)));
+        if (it == bound.end())
+            continue;
+        const DevNozzle *nozzle = it->second;
+        tray.set_key_value("tray_nozzle_diameter", new ConfigOptionFloats{std::round(double(nozzle->GetNozzleDiameter()) * 100.) / 100.});
+        tray.set_key_value("tray_nozzle_volume_type", new ConfigOptionInts{int(DevNozzle::ToNozzleVolumeType(nozzle->GetNozzleFlowType()))});
+    }
+}
+
 std::map<int, DynamicPrintConfig> Sidebar::build_filament_ams_list(MachineObject* obj)
 {
     std::map<int, DynamicPrintConfig> filament_ams_list;
@@ -6531,6 +6582,7 @@ std::map<int, DynamicPrintConfig> Sidebar::build_filament_ams_list(MachineObject
                                       build_tray_config(*tray.second, get_ams_name(ams_id, slot_id), std::to_string(ams_id), std::to_string(slot_id)));
         }
     }
+    stamp_trays_with_bound_hotends(obj, filament_ams_list);
     return filament_ams_list;
 }
 
@@ -6906,6 +6958,10 @@ Sidebar::AmsSyncApplied Sidebar::apply_ams_sync(bool direct_sync, std::map<int, 
         wxGetApp().get_tab(Preset::TYPE_FILAMENT)->select_preset(wxGetApp().preset_bundle->filament_presets[0]);
         wxGetApp().preset_bundle->export_selections(*wxGetApp().app_config);
         update_dynamic_filament_list();
+        // Mixed nozzle sizes: the sync gave each filament the size and flow of the hotend its tray feeds (H3C).
+        // Show the sizes and slice for them.
+        if (wxGetApp().preset_bundle->multi_nozzle_diameter_mode())
+            on_multi_nozzle_settings_changed();
     } else {
         wxGetApp().plater()->update_filament_colors_in_full_config();
         for (auto &c : p->combos_filament)
