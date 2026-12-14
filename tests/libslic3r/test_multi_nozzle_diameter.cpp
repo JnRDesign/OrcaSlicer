@@ -341,3 +341,29 @@ TEST_CASE("A filament size stored with two decimals groups onto the hotend of th
     CHECK(nozzles[0] == 0); // the 0.4 filament on the 0.4 Standard hotend
     CHECK(nozzles[1] == 1); // the 0.6 filament on the 0.6 High Flow hotend
 }
+
+TEST_CASE("A hotend rack counts as a multi nozzle extruder for the sliced file", "[MultiNozzle]")
+{
+    // extruder_max_nozzle_count is nullable. The 3MF writer cast it to the plain ConfigOptionInts, which never
+    // matched, so slice_info gave every rack hotend nozzle_diameter[extruder] (a 0.6 hotend was saved as 0.4).
+    DynamicPrintConfig rack;
+    rack.set_deserialize_strict("extruder_max_nozzle_count", "9");
+    REQUIRE(rack.option("extruder_max_nozzle_count") != nullptr);
+    CHECK(dynamic_cast<const ConfigOptionInts *>(rack.option("extruder_max_nozzle_count")) == nullptr);
+    CHECK(has_multi_nozzle_extruder(rack));
+
+    DynamicPrintConfig two_racks;
+    two_racks.set_deserialize_strict("extruder_max_nozzle_count", "1,6");
+    CHECK(has_multi_nozzle_extruder(two_racks));
+
+    DynamicPrintConfig single;
+    single.set_deserialize_strict("extruder_max_nozzle_count", "1");
+    CHECK_FALSE(has_multi_nozzle_extruder(single));
+
+    DynamicPrintConfig unset_entry;
+    unset_entry.set_deserialize_strict("extruder_max_nozzle_count", "nil");
+    CHECK_FALSE(has_multi_nozzle_extruder(unset_entry));
+
+    CHECK_FALSE(has_multi_nozzle_extruder(DynamicPrintConfig()));
+    CHECK(has_multi_nozzle_extruder(h3c_config()));
+}
