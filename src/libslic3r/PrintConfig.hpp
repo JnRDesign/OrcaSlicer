@@ -755,6 +755,9 @@ extern bool multi_nozzle_diameter_mode_enabled(const ConfigOptionResolver &confi
 extern void sync_mixed_filament_nozzle_diameters(DynamicPrintConfig &config);
 // One extruder carrying a rack of hotends that each act as an extruder (H3C).
 extern bool is_single_ext_multi_nozzle(const ConfigBase &config);
+// Any extruder carries more than one nozzle (extruder_max_nozzle_count > 1: H2C, H3C). The option is nullable, so it
+// is read through its base vector type; a nil entry counts as one nozzle.
+extern bool has_multi_nozzle_extruder(const ConfigBase &config);
 // The rack slot of the AMS-fed hotend when an AMS is connected, -1 otherwise (see ams_nozzle_idx).
 extern int get_effective_ams_nozzle_idx(const ConfigBase &config);
 // Diameter the process preset was authored for: the printer variant, else the first nozzle_diameter.

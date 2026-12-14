@@ -1151,6 +1151,17 @@ bool is_single_ext_multi_nozzle(const ConfigBase &config)
            max_nozzle_count->values.front() > 1;
 }
 
+bool has_multi_nozzle_extruder(const ConfigBase &config)
+{
+    const auto *max_nozzle_count = dynamic_cast<const ConfigOptionVector<int> *>(config.option("extruder_max_nozzle_count"));
+    if (max_nozzle_count == nullptr)
+        return false;
+    for (size_t idx = 0; idx < max_nozzle_count->values.size(); ++idx)
+        if (!max_nozzle_count->is_nil(idx) && max_nozzle_count->values[idx] > 1)
+            return true;
+    return false;
+}
+
 bool has_authoritative_per_slot_nozzle_diameters(bool handle_hotend_as_extruder, const std::vector<int> &slot_counts,
                                                  const std::vector<double> &slot_diameters)
 {
