@@ -283,6 +283,8 @@ TEST_CASE("A manual nozzle map on a synced rack keeps each hotend's slot and dia
     SECTION("an unused filament may point anywhere") {
         CHECK(create_group_from_rack_slots(rack, {0, 2, 3, -1}, used).has_value());
     }
+}
+
 TEST_CASE("A filament size stored with two decimals groups onto the hotend of that size", "[MultiNozzle]")
 {
     // The filament list and the printer sync store "0.60"; the nozzle list holds "0.6".
